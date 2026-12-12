@@ -8,7 +8,7 @@ import type {
   AttributeForCompat,
   CompatRuleForEngine,
 } from './types';
-import { getFieldValue, evaluateConstraint } from './rules';
+import { evaluateConstraint } from './rules';
 
 export interface CompatEngineOptions {
   cart: { product: ProductForCompat; qty: number }[];
@@ -198,7 +198,9 @@ export function evaluateProductCompatibility(options: CompatEngineOptions): Comp
           // Data is missing
           reasons.push({
             message: `Specification details missing to verify ${rule.message || 'compatibility'}`,
-            severity: strict ? 'block' : 'info',
+            // Strict mode (build generation) only refuses unverifiable pairs for
+            // blocking rules; a missing value on an advisory ("warn") rule is a note.
+            severity: strict && rule.severity === 'block' ? 'block' : 'info',
             sourceProductId: cartProd.id,
             sourceProductName: cartProd.name,
             ruleId: rule.id,

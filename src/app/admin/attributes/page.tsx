@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import type { AttributeDefinition, Category } from '@/lib/db/types';
-import { Plus, Sliders, Check, X, Search } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import styles from '../admin.module.css';
 import Pagination from '../components/Pagination';
 

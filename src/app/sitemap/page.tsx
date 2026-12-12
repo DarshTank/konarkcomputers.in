@@ -4,19 +4,24 @@ import { BreadcrumbJsonLd } from "@/components/Seo/BreadcrumbJsonLd";
 import { BUSINESS } from "@/lib/business";
 import { isQuoteEnabled } from "@/lib/db/settings";
 import { SitemapView } from "./SitemapView";
+import { OG_IMAGES } from "@/lib/seo";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
+// Regenerated on a timer rather than rendered per request. The only dynamic
+// input is the quote feature flag, which toggles a link; paying a database
+// round trip on every visit for that is not worth it. /quote itself stays
+// per-request, so disabling quotes still takes effect there immediately.
+export const revalidate = 300;
 
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
-  title: "Website Sitemap – All Pages, Services & Hardware in Rajkot",
+  title: "Sitemap – All Pages & Services",
   description: `Complete directory of all pages, repair services, laptop hardware parts, and customer tools at Konark Computers Rajkot. Established 1999. Call ${BUSINESS.phoneDisplay}.`,
   alternates: {
     canonical: "/sitemap",
   },
   openGraph: {
-    title: "Website Sitemap – All Pages, Services & Hardware in Rajkot",
+    images: OG_IMAGES,
+    title: "Sitemap – All Pages & Services",
     description: `Complete directory of all pages, repair services, laptop hardware parts, and customer tools at Konark Computers Rajkot. Established 1999. Call ${BUSINESS.phoneDisplay}.`,
     url: "/sitemap",
   },

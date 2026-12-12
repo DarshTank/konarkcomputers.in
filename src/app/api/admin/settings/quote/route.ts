@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidateTag, revalidatePath } from 'next/cache';
-import { getAdminDb } from '@/lib/firebase/admin';
-import { verifyAdminRequest } from '@/lib/firebase/auth';
+import { appendAudit } from '@/lib/db/store';
+import { writeFailureResponse } from '@/lib/db/responses';
+import { verifyAdminRequest, unauthorizedResponse } from '@/lib/auth/admin';
 import { getQuoteSettings, setQuoteSettings } from '@/lib/db/settings';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const user = await verifyAdminRequest(request);
+  if (!user) return unauthorizedResponse();
   try {
     const settings = await getQuoteSettings();
     return NextResponse.json(settings);
@@ -36,25 +39,20 @@ export async function POST(request: NextRequest) {
       updatedBy: user.email || 'admin',
     };
 
-    // Save using persistent storage (memory + local file + Firestore)
-    await setQuoteSettings(quoteSettings);
-
-    // Audit log in Firestore if available
     try {
-      const db = getAdminDb();
-      if (db) {
-        await db.collection('adminAudit').add({
-          who: user.email || 'admin',
-          action: enabled ? 'enable_quote_system' : 'disable_quote_system',
-          collection: 'settings',
-          docId: 'quote',
-          after: quoteSettings,
-          timestamp: { seconds: nowSec, nanoseconds: 0 },
-        });
-      }
-    } catch (e) {
-      console.warn('Firestore settings/quote audit write warning:', e);
+      await setQuoteSettings(quoteSettings);
+    } catch (error) {
+      return writeFailureResponse('the quote setting', error);
     }
+
+    await appendAudit({
+      who: user.email || 'admin',
+      action: enabled ? 'enable_quote_system' : 'disable_quote_system',
+      collection: 'settings',
+      docId: 'quote',
+      after: quoteSettings,
+      timestamp: { seconds: nowSec, nanoseconds: 0 },
+    });
 
     // Revalidate paths & tags across the application
     try {

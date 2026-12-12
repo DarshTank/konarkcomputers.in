@@ -2,20 +2,26 @@ import type { Metadata } from "next";
 import { LandingPageTemplate, type LandingPageContent } from "@/components/LandingPage/LandingPageTemplate";
 import { BUSINESS } from "@/lib/business";
 import { YEARS_OF_EXPERIENCE } from "@/lib/constants";
+import { isQuoteEnabled } from "@/lib/db/settings";
+import { OG_IMAGES } from "@/lib/seo";
 
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
+// Regenerated on a timer rather than rendered per request. The only dynamic
+// input is the quote feature flag, which toggles a link; paying a database
+// round trip on every visit for that is not worth it. /quote itself stays
+// per-request, so disabling quotes still takes effect there immediately.
+export const revalidate = 300;
 
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
-  title: "SSD Upgrade in Rajkot – Fast NVMe & SATA SSD Installation with Data Cloning",
-  description: `Supercharge slow laptops & desktop PCs with high-speed SSD upgrades in Rajkot by Konark Computers. NVMe M.2 & 2.5" SATA SSDs, 100% data cloning, and warranty. Call ${BUSINESS.phoneDisplay}.`,
+  title: "SSD Upgrade in Rajkot – NVMe & SATA, Data Cloning",
+  description: `Speed up slow laptops & PCs with an SSD upgrade in Rajkot. NVMe M.2 & SATA SSDs, full data cloning, warranty. Call ${BUSINESS.phoneDisplay}.`,
   alternates: {
     canonical: "/services/ssd-upgrade-rajkot",
   },
   openGraph: {
-    title: "SSD Upgrade in Rajkot – Fast NVMe & SATA SSD Installation with Data Cloning",
-    description: `Supercharge slow laptops & desktop PCs with high-speed SSD upgrades in Rajkot by Konark Computers. NVMe M.2 & 2.5" SATA SSDs, 100% data cloning, and warranty. Call ${BUSINESS.phoneDisplay}.`,
+    images: OG_IMAGES,
+    title: "SSD Upgrade in Rajkot – NVMe & SATA, Data Cloning",
+    description: `Speed up slow laptops & PCs with an SSD upgrade in Rajkot. NVMe M.2 & SATA SSDs, full data cloning, warranty. Call ${BUSINESS.phoneDisplay}.`,
     url: "/services/ssd-upgrade-rajkot",
   },
 };
@@ -94,8 +100,6 @@ const pageContent: LandingPageContent = {
     { label: "Instant Quotation Builder", href: "/quote" },
   ],
 };
-
-import { isQuoteEnabled } from "@/lib/db/settings";
 
 export default async function SsdUpgradeRajkotPage() {
   const quoteEnabled = await isQuoteEnabled();

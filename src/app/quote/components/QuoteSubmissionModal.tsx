@@ -1,11 +1,11 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuote } from '@/contexts/QuoteContext';
 import { INDIAN_STATES } from '@/lib/constants/states';
 import { formatPaise } from '@/lib/pricing/calculator';
-import { X, Send, Loader2, CheckCircle2 } from 'lucide-react';
+import { X, Send, Loader2 } from 'lucide-react';
 import styles from '../page.module.css';
 
 export function QuoteSubmissionModal({
@@ -16,7 +16,16 @@ export function QuoteSubmissionModal({
   onClose: () => void;
 }) {
   const router = useRouter();
-  const { cart, deviceContext, totals, customerStateCode, setCustomerStateCode, budgetPaise, selectedSwaps } = useQuote();
+  const {
+    cart,
+    deviceContext,
+    totals,
+    appliedServices,
+    customerStateCode,
+    setCustomerStateCode,
+    budgetPaise,
+    selectedSwaps,
+  } = useQuote();
 
   const [name, setName] = useState('');
   const [phoneRaw, setPhoneRaw] = useState('');
@@ -29,6 +38,28 @@ export function QuoteSubmissionModal({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Lock the page behind the modal. Without this the body keeps its own
+  // scrollbar alongside the overlay, so the only visible bar sits outside the
+  // card instead of in it. The gutter is replaced with padding so the page
+  // underneath does not shift sideways as the bar disappears.
+  useEffect(() => {
+    if (!isOpen) return;
+    const { body } = document;
+    const previousOverflow = body.style.overflow;
+    const previousPadding = body.style.paddingRight;
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+
+    body.style.overflow = 'hidden';
+    if (scrollbarWidth > 0) {
+      body.style.paddingRight = `${scrollbarWidth}px`;
+    }
+
+    return () => {
+      body.style.overflow = previousOverflow;
+      body.style.paddingRight = previousPadding;
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -129,8 +160,25 @@ export function QuoteSubmissionModal({
           Request Official Quotation
         </h2>
         <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}>
-          Review your estimate ({formatPaise(totals.grandTotalPaise)}) and receive an official PDF quotation with valid serialised quotation number.
+          Review your estimate and receive an official PDF quotation with a valid serialised quotation number.
         </p>
+
+        {/* Parts only. The service charges are priced on the server and shown
+            on the generated quotation, so no grand total is quoted here. */}
+        <div className={styles.checkoutBreakdown}>
+          <div className={styles.checkoutRow}>
+            <span>Parts total (incl. GST)</span>
+            <span>{formatPaise(totals.grandTotalPaise)}</span>
+          </div>
+
+          {appliedServices.length > 0 && (
+            <p className={styles.checkoutServiceNote}>
+              Service charges for assembly and installation will be added to this
+              estimate. Your official quotation will show them as separate lines
+              along with the final grand total.
+            </p>
+          )}
+        </div>
 
         {error && (
           <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', padding: '10px', borderRadius: '8px', fontSize: 'var(--text-xs)', marginTop: '12px' }}>

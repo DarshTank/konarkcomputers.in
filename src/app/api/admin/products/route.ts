@@ -1,49 +1,78 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { revalidateTag } from 'next/cache';
-import { getAdminDb } from '@/lib/firebase/admin';
-import { verifyAdminRequest } from '@/lib/firebase/auth';
+import { appendAudit, deepMerge, deleteDoc, deleteDocs, getDoc, getDocs, putDoc, putDocs } from '@/lib/db/store';
+import { readFailureResponse, writeFailureResponse } from '@/lib/db/responses';
+import {
+  getCachedProductCategoryMap,
+  getCachedProducts,
+  invalidateProductCaches,
+} from '@/lib/db/product-cache';
+import { verifyAdminRequest, unauthorizedResponse } from '@/lib/auth/admin';
 import { productInputSchema } from '@/lib/db/schemas';
-import type { Product } from '@/lib/db/types';
+import type { PriceConfidence, Product } from '@/lib/db/types';
 import { adjustCategoryProductCount, moveCategoryProduct } from '@/lib/db/category-counts';
+import { missingRequiredSpecs } from '@/lib/catalog/pc-specs';
+
+/** Products saved before price sources existed are treated as estimates. */
+function priceConfidence(product: Partial<Product>): PriceConfidence {
+  return product.priceSource?.confidence ?? 'estimate';
+}
+
+/** Reasons a product cannot be shown to customers (empty = publishable). */
+function publishBlockers(product: Partial<Product> | undefined): string[] {
+  if (!product) return ['product not found'];
+  const blockers: string[] = [];
+  if (!product.pricing?.priceSet || !(product.pricing.pricePaise > 0)) blockers.push('an INR price');
+  if (priceConfidence(product) === 'unpriced') blockers.push('an Indian price (currently unpriced)');
+  if (!['in_stock', 'low'].includes(product.stock?.status || '')) blockers.push('stock status in_stock or low');
+  const missing = missingRequiredSpecs(product.categoryId || '', product.specs || {});
+  if (missing.length) blockers.push(`compatibility specs: ${missing.join(', ')}`);
+  return blockers;
+}
+
+const PRICE_FILTERS: Record<string, (product: Product) => boolean> = {
+  'needs-price': (p) => priceConfidence(p) === 'unpriced',
+  unverified: (p) => ['estimate', 'reference'].includes(priceConfidence(p)),
+  verified: (p) => priceConfidence(p) === 'verified',
+  hidden: (p) => p.isPublished !== true,
+};
+
+/**
+ * Category ids of the given products, looked up from the product cache.
+ * Returns null (meaning "clear every product cache") if any id is unknown.
+ */
+async function categoriesForIds(ids: string[]): Promise<(string | undefined)[] | null> {
+  try {
+    const categoryById = await getCachedProductCategoryMap();
+    if (!ids.every((id) => categoryById.has(id))) return null;
+    return ids.map((id) => categoryById.get(id));
+  } catch {
+    return null;
+  }
+}
 
 export async function GET(request: NextRequest) {
+  const user = await verifyAdminRequest(request);
+  if (!user) return unauthorizedResponse();
   try {
-    const user = await verifyAdminRequest(request);
-    const db = getAdminDb();
-    if (!db) {
-      return NextResponse.json(
-        { error: 'Product database is unavailable. Configure Firebase Admin credentials and restart the server.' },
-        { status: 503 }
-      );
-    }
     const params = request.nextUrl.searchParams;
     const page = Math.max(1, Number(params.get('page') || 1));
     const pageSize = Math.min(100, Math.max(1, Number(params.get('pageSize') || 25)));
     const search = (params.get('search') || '').trim().toLowerCase();
     const category = params.get('category') || 'all';
     const stock = params.get('stock') || 'all';
-    let query = db.collection('products');
-    if (category !== 'all') query = query.where('categoryId', '==', category) as typeof query;
-    if (stock !== 'all') query = query.where('stock.status', '==', stock) as typeof query;
+    const priceFilter = PRICE_FILTERS[params.get('price') || ''];
 
-    let filtered: Product[];
-    let total: number;
-    if (search || params.get('format') === 'csv') {
-      const snap = await query.get();
-      const products: Product[] = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
-      filtered = products.filter((product) => {
-        const haystack = `${product.name} ${product.sku} ${product.brandName || ''}`.toLowerCase();
-        return !search || haystack.includes(search);
-      });
-      total = filtered.length;
-    } else {
-      const [countSnap, pageSnap] = await Promise.all([
-        query.count().get(),
-        query.offset((page - 1) * pageSize).limit(pageSize).get(),
-      ]);
-      filtered = pageSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
-      total = countSnap.data().count;
-    }
+    // Served from the per-category product cache (invalidated by every product
+    // write below) instead of reading the collection on each request/keystroke.
+    const source = await getCachedProducts(category !== 'all' ? category : undefined);
+    const filtered: Product[] = source.filter((product) => {
+      if (stock !== 'all' && product.stock?.status !== stock) return false;
+      if (priceFilter && !priceFilter(product)) return false;
+      if (!search) return true;
+      const haystack = `${product.name ?? ''} ${product.sku ?? ''} ${product.brandName || ''}`.toLowerCase();
+      return haystack.includes(search);
+    });
+    const total = filtered.length;
 
     if (params.get('format') === 'csv') {
       const csvEscape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
@@ -57,66 +86,70 @@ export async function GET(request: NextRequest) {
       return new NextResponse(csv, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="konark-products.csv"' } });
     }
     return NextResponse.json({
-      products: search || params.get('format') === 'csv'
-        ? filtered.slice((page - 1) * pageSize, page * pageSize)
-        : filtered,
+      products: filtered.slice((page - 1) * pageSize, page * pageSize),
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return readFailureResponse('products', error);
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
     const user = await verifyAdminRequest(request);
+    if (!user) return unauthorizedResponse();
     // Staff and Admin are permitted to create products
 
     const body = await request.json();
     if (body.action === 'bulk') {
       const ids = Array.isArray(body.ids) ? body.ids.filter((id: unknown): id is string => typeof id === 'string').slice(0, 500) : [];
-      if (!ids.length || !['activate', 'deactivate', 'publish', 'unpublish', 'delete'].includes(body.operation)) {
+      if (!ids.length || !['activate', 'deactivate', 'publish', 'unpublish', 'delete', 'verify'].includes(body.operation)) {
         return NextResponse.json({ error: 'A valid bulk operation and product IDs are required' }, { status: 400 });
       }
-      const db = getAdminDb();
       const nowSec = Math.floor(Date.now() / 1000);
-      if (db) {
-        const deletedCategoryIds = body.operation === 'delete'
-          ? (await Promise.all(ids.map((id: string) => db.collection('products').doc(id).get())))
-            .map((snapshot) => snapshot.get('categoryId') as string | undefined)
-          : [];
-        const batch = db.batch();
+      const who = user.email || 'admin';
+      const existing = await getDocs<Product>('products', ids);
+
+      if (body.operation === 'publish') {
+        const byId = new Map(existing.map((product) => [product.id, product]));
         for (const id of ids) {
-          const ref = db.collection('products').doc(id);
-          if (body.operation === 'publish') {
-            const snapshot = await ref.get();
-            const product = snapshot.data() as Product | undefined;
-            if (!product || !product.pricing?.priceSet || product.pricing.pricePaise <= 0 ||
-              !['in_stock', 'low'].includes(product.stock?.status || '')) {
-              return NextResponse.json({
-                error: `Product ${id} must have an INR price and in-stock status before publishing`,
-              }, { status: 400 });
-            }
+          const blockers = publishBlockers(byId.get(id));
+          if (blockers.length) {
+            return NextResponse.json({
+              error: `Product ${id} cannot be published yet. It needs ${blockers.join('; ')}.`,
+            }, { status: 400 });
           }
-          if (body.operation === 'delete') batch.delete(ref);
-          else batch.set(ref, {
+        }
+      }
+
+      try {
+        if (body.operation === 'delete') {
+          await deleteDocs('products', ids);
+          await Promise.all(existing.map((product) => adjustCategoryProductCount(product.categoryId, -1)));
+        } else {
+          const patch = {
             ...(body.operation === 'activate' ? { isActive: true } :
               body.operation === 'deactivate' ? { isActive: false } :
-              body.operation === 'publish' ? { isPublished: true } : { isPublished: false }),
+              body.operation === 'publish' ? { isPublished: true } :
+              body.operation === 'verify'
+                // Merge keeps the retailer/url evidence already recorded.
+                ? { priceSource: { confidence: 'verified', checkedAt: { seconds: nowSec, nanoseconds: 0 }, note: `Verified in admin by ${who}` } }
+                : { isPublished: false }),
             updatedAt: { seconds: nowSec, nanoseconds: 0 },
-          }, { merge: true });
+          };
+          // Only existing products are touched: a bulk action never creates one.
+          await putDocs('products', existing.map((product) => ({ ...deepMerge(product as never, patch), id: product.id })));
         }
-        await batch.commit();
-        if (body.operation === 'delete') {
-          await Promise.all(
-            deletedCategoryIds.map((categoryId) =>
-              adjustCategoryProductCount(categoryId, -1)
-            )
-          );
-        }
-        await db.collection('adminAudit').add({ who: user?.email || 'admin', action: `bulk_${body.operation}`, collection: 'products', docIds: ids, timestamp: { seconds: nowSec, nanoseconds: 0 } });
+      } catch (error) {
+        return writeFailureResponse(`the bulk ${body.operation}`, error);
       }
-      try { revalidateTag('catalog'); } catch {}
+
+      await appendAudit({ who, action: `bulk_${body.operation}`, collection: 'products', docIds: ids, timestamp: { seconds: nowSec, nanoseconds: 0 } });
+      if (body.operation === 'delete') {
+        invalidateProductCaches(existing.map((product) => product.categoryId), { membershipChanged: true });
+      } else {
+        invalidateProductCaches(await categoriesForIds(ids));
+      }
       return NextResponse.json({ success: true, affected: ids.length });
     }
     if (body.action === 'import') {
@@ -127,23 +160,30 @@ export async function POST(request: NextRequest) {
       const headers = lines[0].split(',').map((header: string) => header.trim());
       const index = (name: string) => headers.indexOf(name);
       if (index('id') < 0 || index('sku') < 0 || index('name') < 0) return NextResponse.json({ error: 'CSV requires id, sku, and name columns' }, { status: 400 });
-      const db = getAdminDb();
-      let imported = 0;
-      if (db) {
-        const batch = db.batch();
-        for (const line of lines.slice(1)) {
-          const values = line.match(/("([^"]|"")*"|[^,]*)/g)?.slice(0, headers.length).map((value: string) => value.replace(/^"|"$/g, '').replace(/""/g, '"')) || [];
-          const id = values[index('id')];
-          if (!id) continue;
-          const ref = db.collection('products').doc(id);
-          const update: Record<string, unknown> = { sku: values[index('sku')], name: values[index('name')] };
-          if (index('priceRupees') >= 0 && values[index('priceRupees')]) update['pricing'] = { pricePaise: Math.round(Number(values[index('priceRupees')]) * 100) };
-          batch.set(ref, { ...update, updatedAt: { seconds: Math.floor(Date.now() / 1000), nanoseconds: 0 } }, { merge: true });
-          imported++;
-        }
-        await batch.commit();
+      const nowSec = Math.floor(Date.now() / 1000);
+      const updates = new Map<string, Record<string, unknown>>();
+      for (const line of lines.slice(1)) {
+        const values = line.match(/("([^"]|"")*"|[^,]*)/g)?.slice(0, headers.length).map((value: string) => value.replace(/^"|"$/g, '').replace(/""/g, '"')) || [];
+        const id = values[index('id')];
+        if (!id) continue;
+        const update: Record<string, unknown> = { sku: values[index('sku')], name: values[index('name')] };
+        if (index('priceRupees') >= 0 && values[index('priceRupees')]) update['pricing'] = { pricePaise: Math.round(Number(values[index('priceRupees')]) * 100) };
+        updates.set(id, { ...update, updatedAt: { seconds: nowSec, nanoseconds: 0 } });
       }
-      try { revalidateTag('catalog'); } catch {}
+      const importedIds = [...updates.keys()];
+      const imported = importedIds.length;
+      try {
+        const existing = new Map((await getDocs<Product>('products', importedIds)).map((product) => [product.id, product]));
+        await putDocs('products', importedIds.map((id) => ({
+          ...deepMerge((existing.get(id) ?? {}) as never, updates.get(id)!),
+          id,
+        })));
+      } catch (error) {
+        return writeFailureResponse('the imported products', error);
+      }
+      // Unknown ids create new products, so categoriesForIds() falls back to a full invalidation.
+      const affected = await categoriesForIds(importedIds);
+      invalidateProductCaches(affected, { membershipChanged: affected === null });
       return NextResponse.json({ success: true, imported });
     }
     const parsed = productInputSchema.safeParse(body);
@@ -155,6 +195,14 @@ export async function POST(request: NextRequest) {
     const data = parsed.data;
     const nowSec = Math.floor(Date.now() / 1000);
     const newId = body.id || `prod-${Date.now()}`;
+    if (data.isPublished) {
+      const blockers = publishBlockers(data as Partial<Product>);
+      if (blockers.length) {
+        return NextResponse.json({
+          error: `Cannot create as published. The product needs ${blockers.join('; ')}.`,
+        }, { status: 400 });
+      }
+    }
 
     const newProduct: Product = {
       ...(data as any),
@@ -165,28 +213,21 @@ export async function POST(request: NextRequest) {
     };
 
     try {
-      const db = getAdminDb();
-      if (db) {
-        await db.collection('products').doc(newId).set(newProduct);
-        await adjustCategoryProductCount(newProduct.categoryId, 1);
-
-        // Audit Log Entry
-        await db.collection('adminAudit').add({
-          who: user?.email || 'admin',
-          action: 'create',
-          collection: 'products',
-          docId: newId,
-          after: newProduct,
-          timestamp: { seconds: nowSec, nanoseconds: 0 },
-        });
-      }
-    } catch (e) {
-      console.warn('Firestore write warning:', e);
+      await putDoc('products', newId, newProduct as unknown as Record<string, unknown>);
+      await adjustCategoryProductCount(newProduct.categoryId, 1);
+    } catch (error) {
+      return writeFailureResponse('the product', error);
     }
+    await appendAudit({
+      who: user.email || 'admin',
+      action: 'create',
+      collection: 'products',
+      docId: newId,
+      after: newProduct,
+      timestamp: { seconds: nowSec, nanoseconds: 0 },
+    });
 
-    try {
-      revalidateTag('catalog');
-    } catch {}
+    invalidateProductCaches([newProduct.categoryId], { membershipChanged: true });
 
     return NextResponse.json({ success: true, product: newProduct });
   } catch (error: any) {
@@ -197,6 +238,7 @@ export async function POST(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   try {
     const user = await verifyAdminRequest(request);
+    if (!user) return unauthorizedResponse();
 
     const body = await request.json();
     const { id, ...rest } = body;
@@ -206,52 +248,61 @@ export async function PUT(request: NextRequest) {
     }
 
     const nowSec = Math.floor(Date.now() / 1000);
+    // null = unknown, which clears every product cache.
+    let affectedCategories: (string | undefined)[] | null = null;
+    let createdByUpdate = false;
 
+    let beforeData: Product | null;
     try {
-      const db = getAdminDb();
-      if (db) {
-        const ref = db.collection('products').doc(id);
-        const existingDoc = await ref.get();
-        const beforeData = existingDoc.exists ? existingDoc.data() : undefined;
-        const nextData = { ...(beforeData || {}), ...rest } as Product;
-        if (rest.isPublished === true &&
-          (!nextData.pricing?.priceSet || nextData.pricing.pricePaise <= 0 ||
-            !['in_stock', 'low'].includes(nextData.stock?.status || ''))) {
-          return NextResponse.json({
-            error: 'Publishing requires an INR price and stock status of in_stock or low',
-          }, { status: 400 });
-        }
-
-        await ref.set(
-          {
-            ...rest,
-            updatedAt: { seconds: nowSec, nanoseconds: 0 },
-          },
-          { merge: true }
-        );
-        await moveCategoryProduct(
-          beforeData?.categoryId as string | undefined,
-          rest.categoryId as string | undefined
-        );
-
-        // Audit Log Entry (price/stock changes)
-        await db.collection('adminAudit').add({
-          who: user?.email || 'admin',
-          action: 'update',
-          collection: 'products',
-          docId: id,
-          before: beforeData,
-          after: rest,
-          timestamp: { seconds: nowSec, nanoseconds: 0 },
-        });
+      beforeData = await getDoc<Product>('products', id);
+    } catch (error) {
+      return writeFailureResponse('the product', error);
+    }
+    createdByUpdate = !beforeData;
+    affectedCategories = [
+      beforeData?.categoryId,
+      (rest.categoryId as string | undefined) ?? beforeData?.categoryId,
+    ];
+    // A price typed in by the shop is the shop's own (verified) price.
+    const priceChanged = rest.pricing?.pricePaise !== undefined &&
+      rest.pricing.pricePaise !== beforeData?.pricing?.pricePaise;
+    const priceSourceUpdate = priceChanged && !rest.priceSource
+      ? { priceSource: { confidence: 'verified', checkedAt: { seconds: nowSec, nanoseconds: 0 }, note: `Price set in admin by ${user.email || 'admin'}` } }
+      : {};
+    const patch = { ...rest, ...priceSourceUpdate, updatedAt: { seconds: nowSec, nanoseconds: 0 } };
+    const nextData = deepMerge((beforeData ?? {}) as never, patch) as unknown as Product;
+    const touchesPublishedData = beforeData?.isPublished === true && rest.isPublished !== false &&
+      ['specs', 'pricing', 'stock', 'categoryId', 'priceSource'].some((key) => key in rest);
+    if (rest.isPublished === true || touchesPublishedData) {
+      const blockers = publishBlockers(nextData);
+      if (blockers.length) {
+        return NextResponse.json({
+          error: `Cannot save as published. The product needs ${blockers.join('; ')}.`,
+        }, { status: 400 });
       }
-    } catch (e) {
-      console.warn('Firestore write warning:', e);
     }
 
     try {
-      revalidateTag('catalog');
-    } catch {}
+      await putDoc('products', id, nextData as unknown as Record<string, unknown>);
+      if (createdByUpdate) await adjustCategoryProductCount(nextData.categoryId, 1);
+      // An edit that does not mention categoryId leaves the product where it is.
+      else await moveCategoryProduct(beforeData?.categoryId, nextData.categoryId);
+    } catch (error) {
+      return writeFailureResponse('the product', error);
+    }
+
+    // Audit log entry (price/stock changes)
+    await appendAudit({
+      who: user.email || 'admin',
+      action: 'update',
+      collection: 'products',
+      docId: id,
+      before: beforeData,
+      after: rest,
+      timestamp: { seconds: nowSec, nanoseconds: 0 },
+    });
+
+    invalidateProductCaches(affectedCategories, { membershipChanged: createdByUpdate });
 
     return NextResponse.json({ success: true });
   } catch (error: any) {
@@ -262,6 +313,7 @@ export async function PUT(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     const user = await verifyAdminRequest(request);
+    if (!user) return unauthorizedResponse();
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 
@@ -270,28 +322,26 @@ export async function DELETE(request: NextRequest) {
     }
 
     const nowSec = Math.floor(Date.now() / 1000);
-
+    let deletedCategoryId: string | undefined;
     try {
-      const db = getAdminDb();
-      if (db) {
-        const productRef = db.collection('products').doc(id);
-        const productSnapshot = await productRef.get();
-        await productRef.delete();
-        await adjustCategoryProductCount(productSnapshot.get('categoryId'), -1);
+      const product = await getDoc<Product>('products', id);
+      if (!product) return NextResponse.json({ error: 'Product not found' }, { status: 404 });
+      deletedCategoryId = product.categoryId;
+      await deleteDoc('products', id);
+      await adjustCategoryProductCount(deletedCategoryId, -1);
+    } catch (error) {
+      return writeFailureResponse('the product deletion', error);
+    }
+    await appendAudit({
+      who: user.email || 'admin',
+      action: 'delete',
+      collection: 'products',
+      docId: id,
+      timestamp: { seconds: nowSec, nanoseconds: 0 },
+    });
 
-        await db.collection('adminAudit').add({
-          who: user?.email || 'admin',
-          action: 'delete',
-          collection: 'products',
-          docId: id,
-          timestamp: { seconds: nowSec, nanoseconds: 0 },
-        });
-      }
-    } catch {}
-
-    try {
-      revalidateTag('catalog');
-    } catch {}
+    // An undefined category (unknown or failed read) falls back to clearing every product cache.
+    invalidateProductCaches(deletedCategoryId ? [deletedCategoryId] : null, { membershipChanged: true });
 
     return NextResponse.json({ success: true });
   } catch (error: any) {

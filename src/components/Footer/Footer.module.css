@@ -260,6 +260,18 @@
 }
 
 /* ── Bottom Bar ── */
+.legalLinks {
+  margin-left: var(--space-3);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .legalLinks {
+    display: block;
+    margin: var(--space-2) 0 0;
+  }
+}
+
 .bottomBar {
   border-top: 1px solid var(--color-border-dark);
   padding: var(--space-6) 0;

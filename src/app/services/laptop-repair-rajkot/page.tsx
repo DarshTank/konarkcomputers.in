@@ -2,16 +2,18 @@ import type { Metadata } from "next";
 import { LandingPageTemplate, type LandingPageContent } from "@/components/LandingPage/LandingPageTemplate";
 import { BUSINESS } from "@/lib/business";
 import { YEARS_OF_EXPERIENCE } from "@/lib/constants";
+import { OG_IMAGES } from "@/lib/seo";
 
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
-  title: "Laptop Repair in Rajkot – Chip-Level Diagnostics & Servicing",
+  title: "Laptop Repair in Rajkot – Chip-Level Service",
   description: `Professional laptop repair in Rajkot by Konark Computers. Chip-level motherboard fixes, screen & heating repair with ${YEARS_OF_EXPERIENCE}+ years experience. Call ${BUSINESS.phoneDisplay}.`,
   alternates: {
     canonical: "/services/laptop-repair-rajkot",
   },
   openGraph: {
-    title: "Laptop Repair in Rajkot – Chip-Level Diagnostics & Servicing",
+    images: OG_IMAGES,
+    title: "Laptop Repair in Rajkot – Chip-Level Service",
     description: `Professional laptop repair in Rajkot by Konark Computers. Chip-level fixes, genuine parts with ${YEARS_OF_EXPERIENCE}+ years experience. Call ${BUSINESS.phoneDisplay}.`,
     url: "/services/laptop-repair-rajkot",
   },

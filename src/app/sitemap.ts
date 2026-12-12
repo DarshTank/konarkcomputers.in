@@ -1,42 +1,55 @@
 import type { MetadataRoute } from "next";
 import { isQuoteEnabled } from "@/lib/db/settings";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
+// Regenerated on a timer rather than rendered per request. The only dynamic
+// input is the quote feature flag, which toggles a link; paying a database
+// round trip on every visit for that is not worth it. /quote itself stays
+// per-request, so disabling quotes still takes effect there immediately.
+export const revalidate = 300;
 
 const BASE_URL =
   process.env.NEXT_PUBLIC_SITE_URL || "https://www.konarkcomputers.in";
 
+type ChangeFrequency = NonNullable<MetadataRoute.Sitemap[number]["changeFrequency"]>;
+
+interface SitemapRoute {
+  path: string;
+  priority: number;
+  changeFrequency: ChangeFrequency;
+  /**
+   * When the page's content last really changed (YYYY-MM-DD). Update it when
+   * you edit a page: search engines stop trusting lastmod if it is always "now".
+   */
+  lastModified: string;
+}
+
+const ROUTES: SitemapRoute[] = [
+  { path: "", priority: 1.0, changeFrequency: "monthly", lastModified: "2026-12-12" },
+  { path: "/about", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-05" },
+  { path: "/services", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-07" },
+  { path: "/products", priority: 0.8, changeFrequency: "weekly", lastModified: "2026-12-12" },
+  { path: "/quote", priority: 0.8, changeFrequency: "weekly", lastModified: "2026-12-12" },
+  { path: "/contact", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-05" },
+  { path: "/sitemap", priority: 0.5, changeFrequency: "monthly", lastModified: "2026-12-12" },
+  { path: "/privacy-policy", priority: 0.3, changeFrequency: "yearly", lastModified: "2026-12-12" },
+  { path: "/terms", priority: 0.3, changeFrequency: "yearly", lastModified: "2026-12-12" },
+  // Dedicated search-intent landing pages
+  { path: "/services/laptop-repair-rajkot", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-14" },
+  { path: "/services/computer-repair-rajkot", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-14" },
+  { path: "/services/ssd-upgrade-rajkot", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-12-12" },
+  { path: "/services/virus-removal-rajkot", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-14" },
+  { path: "/services/wifi-router-setup-rajkot", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-14" },
+  { path: "/products/laptop-battery-rajkot", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-14" },
+  { path: "/products/laptop-charger-rajkot", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-14" },
+  { path: "/products/laptop-screen-replacement-rajkot", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-14" },
+];
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const quoteEnabled = await isQuoteEnabled();
-  const currentDate = new Date();
+  const quoteEnabled = await isQuoteEnabled().catch(() => true);
 
-  const routes: Array<{
-    path: string;
-    priority: number;
-    changeFrequency: "monthly" | "weekly" | "always" | "hourly" | "daily" | "yearly" | "never";
-  }> = [
-    { path: "", priority: 1.0, changeFrequency: "monthly" },
-    { path: "/about", priority: 0.8, changeFrequency: "monthly" },
-    { path: "/services", priority: 0.8, changeFrequency: "monthly" },
-    { path: "/products", priority: 0.8, changeFrequency: "monthly" },
-    ...(quoteEnabled ? [{ path: "/quote", priority: 0.8, changeFrequency: "monthly" as const }] : []),
-    { path: "/contact", priority: 0.8, changeFrequency: "monthly" },
-    { path: "/sitemap", priority: 0.7, changeFrequency: "monthly" },
-    // Dedicated Search Intent Landing Pages
-    { path: "/services/laptop-repair-rajkot", priority: 0.8, changeFrequency: "monthly" },
-    { path: "/services/computer-repair-rajkot", priority: 0.8, changeFrequency: "monthly" },
-    { path: "/services/ssd-upgrade-rajkot", priority: 0.8, changeFrequency: "monthly" },
-    { path: "/services/virus-removal-rajkot", priority: 0.8, changeFrequency: "monthly" },
-    { path: "/services/wifi-router-setup-rajkot", priority: 0.8, changeFrequency: "monthly" },
-    { path: "/products/laptop-battery-rajkot", priority: 0.8, changeFrequency: "monthly" },
-    { path: "/products/laptop-charger-rajkot", priority: 0.8, changeFrequency: "monthly" },
-    { path: "/products/laptop-screen-replacement-rajkot", priority: 0.8, changeFrequency: "monthly" },
-  ];
-
-  return routes.map((route) => ({
+  return ROUTES.filter((route) => quoteEnabled || route.path !== "/quote").map((route) => ({
     url: `${BASE_URL}${route.path}`,
-    lastModified: currentDate,
+    lastModified: new Date(`${route.lastModified}T00:00:00+05:30`),
     changeFrequency: route.changeFrequency,
     priority: route.priority,
   }));

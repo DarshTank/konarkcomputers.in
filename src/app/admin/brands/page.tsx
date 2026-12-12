@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import type { Brand } from '@/lib/db/types';
-import { Plus, Edit2, Tag, Search } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import styles from '../admin.module.css';
 import Pagination from '../components/Pagination';
 

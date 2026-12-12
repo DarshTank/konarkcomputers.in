@@ -646,17 +646,6 @@
   margin-bottom: 2px;
 }
 
-.bankDetailsStrip {
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px dashed #cbd5e1;
-  font-size: 0.75rem;
-  color: #475569;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
 .signatoryBox {
   text-align: right;
   display: flex;
@@ -693,4 +682,42 @@
   font-style: italic;
   color: #64748b;
   font-weight: 500;
+}
+
+/* Small phones: the three-column sheet leaves the product name only a few
+   characters wide, so names broke mid-word. Stack the company header, drop
+   the thumbnail column and tighten the cells. The PDF keeps the full layout. */
+@media (max-width: 560px) {
+  .sheetCompanyHeader {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .sheetCompanyInfo {
+    text-align: left;
+  }
+
+  .sheetTable th:first-child,
+  .sheetTable td:first-child {
+    display: none;
+  }
+
+  .yellowTh {
+    padding: 8px 10px;
+  }
+
+  .sheetTable th:last-child,
+  .rateTd {
+    width: auto !important;
+    padding: 8px 10px !important;
+    white-space: nowrap;
+  }
+
+  .productTd {
+    padding: 8px 10px;
+  }
+
+  .productTitle {
+    font-size: 0.85rem;
+  }
 }

@@ -1,35 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidateTag } from 'next/cache';
-import { getAdminDb } from '@/lib/firebase/admin';
-import { verifyAdminRequest } from '@/lib/firebase/auth';
+import { listDocs, putDoc } from '@/lib/db/store';
+import { readFailureResponse, writeFailureResponse } from '@/lib/db/responses';
+import { verifyAdminRequest, unauthorizedResponse } from '@/lib/auth/admin';
 import { brandInputSchema } from '@/lib/db/schemas';
 import type { Brand } from '@/lib/db/types';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const user = await verifyAdminRequest(request);
+  if (!user) return unauthorizedResponse();
   try {
-    let brands: Brand[] = [];
-    try {
-      const db = getAdminDb();
-      if (db) {
-        const snap = await db.collection('brands').get();
-        brands = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
-      }
-    } catch (error) {
-      console.warn('Could not read brands from Firestore:', error);
-    }
-
-    return NextResponse.json({ brands });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ brands: await listDocs<Brand>('brands') });
+  } catch (error) {
+    return readFailureResponse('brands', error);
   }
 }
 
 export async function POST(request: NextRequest) {
+  const user = await verifyAdminRequest(request);
+  if (!user) return unauthorizedResponse();
   try {
-    const user = await verifyAdminRequest(request);
     const body = await request.json();
     const parsed = brandInputSchema.safeParse(body);
-
     if (!parsed.success) {
       return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
     }
@@ -44,16 +36,11 @@ export async function POST(request: NextRequest) {
     };
 
     try {
-      const db = getAdminDb();
-      if (db) {
-        await db.collection('brands').doc(newId).set(brandDoc);
-      }
-    } catch {}
-
-    try {
-      revalidateTag('catalog');
-    } catch {}
-
+      await putDoc('brands', newId, brandDoc as unknown as Record<string, unknown>);
+    } catch (error) {
+      return writeFailureResponse('the brand', error);
+    }
+    try { revalidateTag('catalog'); } catch {}
     return NextResponse.json({ success: true, brand: brandDoc });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidateTag } from 'next/cache';
-import { verifyAdminRequest } from '@/lib/firebase/auth';
+import { verifyAdminRequest, unauthorizedResponse } from '@/lib/auth/admin';
 import {
   getCompanySettings,
   setCompanySettings,
@@ -8,7 +8,9 @@ import {
   setTaxSettings,
 } from '@/lib/db/settings';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const user = await verifyAdminRequest(request);
+  if (!user) return unauthorizedResponse();
   try {
     const [tax, company] = await Promise.all([
       getTaxSettings(),
@@ -24,6 +26,7 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     const user = await verifyAdminRequest(request);
+    if (!user) return unauthorizedResponse();
     const body = await request.json();
     const { tax, company } = body;
 

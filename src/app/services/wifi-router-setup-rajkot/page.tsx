@@ -2,16 +2,18 @@ import type { Metadata } from "next";
 import { LandingPageTemplate, type LandingPageContent } from "@/components/LandingPage/LandingPageTemplate";
 import { BUSINESS } from "@/lib/business";
 import { YEARS_OF_EXPERIENCE } from "@/lib/constants";
+import { OG_IMAGES } from "@/lib/seo";
 
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
-  title: "WiFi Router Setup & Office Networking in Rajkot – Konark Computers",
+  title: "WiFi Router Setup & Office Networking in Rajkot",
   description: `Professional WiFi router setup, LAN cabling & wireless network security in Rajkot by Konark Computers. Over ${YEARS_OF_EXPERIENCE} yrs expertise. Call ${BUSINESS.phoneDisplay}.`,
   alternates: {
     canonical: "/services/wifi-router-setup-rajkot",
   },
   openGraph: {
-    title: "WiFi Router Setup & Office Networking in Rajkot – Konark Computers",
+    images: OG_IMAGES,
+    title: "WiFi Router Setup & Office Networking in Rajkot",
     description: `Professional WiFi router setup, LAN cabling, and wireless security in Rajkot. Eliminate dead zones and secure your network. Call ${BUSINESS.phoneDisplay}.`,
     url: "/services/wifi-router-setup-rajkot",
   },

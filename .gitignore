@@ -2,11 +2,8 @@
 /node_modules
 /.pnp
 .pnp.js
-
-/Data
-/pc-part-dataset
+/.claude
 /backups
-/docs
 
 # testing
 /coverage
@@ -58,3 +55,7 @@ lerna-debug.log*
 *.njsproj
 *.sln
 *.sw?
+
+.vercel
+.env*
+!.env.example

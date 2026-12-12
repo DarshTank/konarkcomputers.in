@@ -31,23 +31,18 @@ export async function POST(request: NextRequest) {
     const productsById = new Map(catalog.products.map((product) => [product.id, product]));
     const builds = result.builds.map((build) => ({
       ...build,
+      // Whole products, not a trimmed view: picking a suggested build drops these
+      // straight into the quote cart, which needs specs and compat to run the
+      // compatibility engine and to render the same cards as a hand-picked part.
       parts: build.items
         .map((item) => productsById.get(item.productId))
-        .filter((product): product is (typeof catalog.products)[number] => Boolean(product))
-        .map((product) => ({
-          id: product.id,
-          name: product.name,
-          categoryId: product.categoryId,
-          brandName: product.brandName,
-          pricing: product.pricing,
-          condition: product.condition,
-          warrantyMonths: product.warrantyMonths,
-        })),
+        .filter((product): product is (typeof catalog.products)[number] => Boolean(product)),
     }));
     return NextResponse.json({ ...result, builds, catalogVersion: catalog.catalogVersion });
   } catch (error) {
+    console.error('[builds] generation failed:', error);
     return NextResponse.json(
-      { error: 'BUILD_GENERATION_FAILED', message: error instanceof Error ? error.message : 'Unable to generate builds' },
+      { error: 'BUILD_GENERATION_FAILED', message: 'Unable to generate builds' },
       { status: 503 }
     );
   }

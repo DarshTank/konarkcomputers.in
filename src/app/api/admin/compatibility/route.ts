@@ -1,36 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidateTag } from 'next/cache';
-import { getAdminDb } from '@/lib/firebase/admin';
-import { verifyAdminRequest } from '@/lib/firebase/auth';
+import { deleteDoc, listDocs, mergeDoc, putDoc } from '@/lib/db/store';
+import { readFailureResponse, writeFailureResponse } from '@/lib/db/responses';
+import { verifyAdminRequest, unauthorizedResponse } from '@/lib/auth/admin';
 import { compatibilityRuleInputSchema } from '@/lib/db/schemas';
-import type { CompatibilityRule, Product } from '@/lib/db/types';
+import type { CompatibilityRule } from '@/lib/db/types';
 import { evaluateProductCompatibility } from '@/lib/compat/engine';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const user = await verifyAdminRequest(request);
+  if (!user) return unauthorizedResponse();
   try {
-    let rules: CompatibilityRule[] = [];
-    try {
-      const db = getAdminDb();
-      if (db) {
-        const snap = await db.collection('compatibilityRules').get();
-        rules = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
-      }
-    } catch (error) {
-      console.warn('Could not read compatibility rules from Firestore:', error);
-    }
-
-    return NextResponse.json({ rules });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ rules: await listDocs<CompatibilityRule>('compatibility_rules') });
+  } catch (error) {
+    return readFailureResponse('compatibility rules', error);
   }
 }
 
 export async function POST(request: NextRequest) {
+  const user = await verifyAdminRequest(request);
+  if (!user) return unauthorizedResponse();
   try {
-    const user = await verifyAdminRequest(request);
     const body = await request.json();
 
-    // Check if this is a "test_pair" sandbox call
+    // A "test_pair" sandbox call evaluates rules without saving anything.
     if (body.action === 'test_pair') {
       const { sourceProduct, candidateProduct, rules } = body;
       const res = evaluateProductCompatibility({
@@ -58,16 +51,11 @@ export async function POST(request: NextRequest) {
     };
 
     try {
-      const db = getAdminDb();
-      if (db) {
-        await db.collection('compatibilityRules').doc(newId).set(ruleDoc);
-      }
-    } catch {}
-
-    try {
-      revalidateTag('catalog');
-    } catch {}
-
+      await putDoc('compatibility_rules', newId, ruleDoc as unknown as Record<string, unknown>);
+    } catch (error) {
+      return writeFailureResponse('the rule', error);
+    }
+    try { revalidateTag('catalog'); } catch {}
     return NextResponse.json({ success: true, rule: ruleDoc });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -75,24 +63,18 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const user = await verifyAdminRequest(request);
+  if (!user) return unauthorizedResponse();
   try {
-    const user = await verifyAdminRequest(request);
-    const body = await request.json();
-    const { id, ...rest } = body;
-
+    const { id, ...rest } = await request.json();
     if (!id) return NextResponse.json({ error: 'ID required' }, { status: 400 });
 
     try {
-      const db = getAdminDb();
-      if (db) {
-        await db.collection('compatibilityRules').doc(id).set(rest, { merge: true });
-      }
-    } catch {}
-
-    try {
-      revalidateTag('catalog');
-    } catch {}
-
+      await mergeDoc('compatibility_rules', id, rest);
+    } catch (error) {
+      return writeFailureResponse('the rule', error);
+    }
+    try { revalidateTag('catalog'); } catch {}
     return NextResponse.json({ success: true });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -100,26 +82,16 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const user = await verifyAdminRequest(request);
+  if (!user) return unauthorizedResponse();
+  const id = new URL(request.url).searchParams.get('id');
+  if (!id) return NextResponse.json({ error: 'ID required' }, { status: 400 });
+
   try {
-    const user = await verifyAdminRequest(request);
-    const { searchParams } = new URL(request.url);
-    const id = searchParams.get('id');
-
-    if (!id) return NextResponse.json({ error: 'ID required' }, { status: 400 });
-
-    try {
-      const db = getAdminDb();
-      if (db) {
-        await db.collection('compatibilityRules').doc(id).delete();
-      }
-    } catch {}
-
-    try {
-      revalidateTag('catalog');
-    } catch {}
-
-    return NextResponse.json({ success: true });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    await deleteDoc('compatibility_rules', id);
+  } catch (error) {
+    return writeFailureResponse('the rule deletion', error);
   }
+  try { revalidateTag('catalog'); } catch {}
+  return NextResponse.json({ success: true });
 }

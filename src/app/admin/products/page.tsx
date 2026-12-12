@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import type { Product, Category, Brand, AttributeDefinition } from '@/lib/db/types';
-import { formatPaise, rupeesToPaise, paiseToRupees } from '@/lib/pricing/calculator';
+import { formatPaise, rupeesToPaise } from '@/lib/pricing/calculator';
 import {
   Plus,
   Search,
@@ -13,8 +13,6 @@ import {
   Trash2,
   Check,
   X,
-  Loader2,
-  ExternalLink,
 } from 'lucide-react';
 import styles from '../admin.module.css';
 import Pagination from '../components/Pagination';
@@ -26,7 +24,6 @@ export default function AdminProductsPage() {
   const [categories, setCategories] = useState<CategoryWithProductCount[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
   const [attributes, setAttributes] = useState<AttributeDefinition[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
@@ -45,45 +42,74 @@ export default function AdminProductsPage() {
 
   // Quick edit price modal
   const [quickEditId, setQuickEditId] = useState<string | null>(null);
+  // Set when categories/brands/attributes fail to load, so an outage is not
+  // mistaken for an empty catalog ("All Categories (0)").
+  const [metaError, setMetaError] = useState<string | null>(null);
   const [quickRupees, setQuickRupees] = useState('');
 
-  // Fetch initial catalog
-  const loadData = async () => {
+  // Search is sent to the server only after typing pauses, not on every keystroke.
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 350);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  // Categories, brands and attributes rarely change: load them on mount and
+  // after mutations that can change category product counts, not per page/search.
+  const loadMeta = async () => {
     try {
-      setLoading(true);
-      const query = new URLSearchParams({ page: String(currentPage), pageSize: String(pageSize), search: searchTerm, category: selectedCategory, stock: selectedStock });
-      const [res, catRes, brandRes, attrRes] = await Promise.all([
-        fetch(`/api/admin/products?${query}`),
+      const [catRes, brandRes, attrRes] = await Promise.all([
         fetch('/api/admin/categories'),
         fetch('/api/admin/brands'),
         fetch('/api/admin/attributes'),
       ]);
-      const [data, catData, brandData, attrData] = await Promise.all([
-        res.json(),
+      const [catData, brandData, attrData] = await Promise.all([
         catRes.json(),
         brandRes.json(),
         attrRes.json(),
       ]);
-      if (data.products) setProducts(data.products);
-      if (data.pagination) setTotalProducts(data.pagination.total);
       if (catData.categories) setCategories(catData.categories);
       if (brandData.brands) setBrands(brandData.brands);
       if (attrData.attributes) setAttributes(attrData.attributes);
+      const failed = [catRes, brandRes, attrRes].findIndex((res) => !res.ok);
+      setMetaError(failed === -1 ? null : ([catData, brandData, attrData][failed].error || 'Could not load catalog data.'));
     } catch (err) {
-      console.warn('Failed to fetch data:', err);
-    } finally {
-      setLoading(false);
+      console.warn('Failed to fetch catalog metadata:', err);
+      setMetaError('Could not load catalog data. Check your connection and reload.');
     }
   };
 
+  // Fetch the current page of products
+  const loadProducts = async () => {
+    try {
+      const query = new URLSearchParams({ page: String(currentPage), pageSize: String(pageSize), search: debouncedSearch, category: selectedCategory, stock: selectedStock });
+      const res = await fetch(`/api/admin/products?${query}`);
+      const data = await res.json();
+      if (data.products) setProducts(data.products);
+      if (data.pagination) setTotalProducts(data.pagination.total);
+    } catch (err) {
+      console.warn('Failed to fetch data:', err);
+    } finally {
+    }
+  };
+
+  // Reload products and metadata (used after saves, imports and bulk actions)
+  const loadData = async () => {
+    await Promise.all([loadProducts(), loadMeta()]);
+  };
+
   useEffect(() => {
-    loadData();
-  }, [currentPage, pageSize, searchTerm, selectedCategory, selectedStock]);
+    loadMeta();
+  }, []);
+
+  useEffect(() => {
+    loadProducts();
+  }, [currentPage, pageSize, debouncedSearch, selectedCategory, selectedStock]);
 
   // Reset page when filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, selectedCategory, selectedStock]);
+  }, [debouncedSearch, selectedCategory, selectedStock]);
 
   // The API applies these filters server-side; this memo keeps compatibility with
   // older deployments that still return the complete catalog.
@@ -201,6 +227,104 @@ export default function AdminProductsPage() {
     } catch {}
   };
 
+  // Spec inputs keep each attribute's stored type: yes/no fields stay
+  // true/false, numbers stay numbers and multi-choice fields stay lists, so
+  // the compatibility engine and build generator read them correctly.
+  const setSpec = (key: string, value: Product['specs'][string] | undefined) => {
+    if (!editingProduct) return;
+    const specs = { ...editingProduct.specs };
+    if (value === undefined) delete specs[key];
+    else specs[key] = value;
+    setEditingProduct({ ...editingProduct, specs });
+  };
+
+  const renderSpecInput = (attr: AttributeDefinition) => {
+    const value = editingProduct?.specs?.[attr.key];
+
+    if (attr.type === 'boolean') {
+      return (
+        <select
+          value={value === true ? 'yes' : value === false ? 'no' : ''}
+          onChange={(e) =>
+            setSpec(attr.key, e.target.value === '' ? undefined : e.target.value === 'yes')
+          }
+          className={styles.formInput}
+        >
+          <option value="">Select...</option>
+          <option value="yes">Yes</option>
+          <option value="no">No</option>
+        </select>
+      );
+    }
+
+    if (attr.type === 'number') {
+      return (
+        <input
+          type="number"
+          step="any"
+          min="0"
+          value={typeof value === 'number' || typeof value === 'string' ? String(value) : ''}
+          onChange={(e) =>
+            setSpec(attr.key, e.target.value === '' ? undefined : Number(e.target.value))
+          }
+          placeholder={attr.unit ? `in ${attr.unit}` : undefined}
+          className={styles.formInput}
+        />
+      );
+    }
+
+    if (attr.type === 'multi') {
+      const selected = Array.isArray(value)
+        ? value.map(String)
+        : typeof value === 'string'
+          ? value.split(',').map((v) => v.trim()).filter(Boolean)
+          : [];
+      const options = Array.from(new Set([...attr.options, ...selected]));
+      if (options.length > 0) {
+        return (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 16px', paddingTop: '6px' }}>
+            {options.map((opt) => (
+              <label key={opt} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.9rem' }}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(opt)}
+                  onChange={(e) => {
+                    const next = e.target.checked
+                      ? options.filter((o) => o === opt || selected.includes(o))
+                      : selected.filter((o) => o !== opt);
+                    setSpec(attr.key, next.length > 0 ? next : undefined);
+                  }}
+                />
+                {opt}
+              </label>
+            ))}
+          </div>
+        );
+      }
+      return (
+        <input
+          type="text"
+          defaultValue={selected.join(', ')}
+          onBlur={(e) => {
+            const next = e.target.value.split(',').map((v) => v.trim()).filter(Boolean);
+            setSpec(attr.key, next.length > 0 ? next : undefined);
+          }}
+          placeholder="Comma separated"
+          className={styles.formInput}
+        />
+      );
+    }
+
+    return (
+      <input
+        type="text"
+        value={typeof value === 'string' || typeof value === 'number' ? String(value) : ''}
+        onChange={(e) => setSpec(attr.key, e.target.value === '' ? undefined : e.target.value)}
+        className={styles.formInput}
+      />
+    );
+  };
+
   // Save Modal Product
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -281,6 +405,11 @@ export default function AdminProductsPage() {
           <p className={styles.pageSubtitle}>
             Add, update pricing, manage stock, and edit compatibility attributes.
           </p>
+          {metaError && (
+            <p role="alert" className={styles.loadErrorBanner}>
+              {metaError}
+            </p>
+          )}
         </div>
         <div style={{ display: 'flex', gap: '8px' }}>
           <button type="button" onClick={handleExportCSV} className={styles.btnSecondary}>
@@ -765,20 +894,7 @@ export default function AdminProductsPage() {
                             ))}
                           </select>
                         ) : (
-                          <input
-                            type="text"
-                            value={(editingProduct.specs?.[attr.key] as string) || ''}
-                            onChange={(e) =>
-                              setEditingProduct({
-                                ...editingProduct,
-                                specs: {
-                                  ...editingProduct.specs,
-                                  [attr.key]: e.target.value,
-                                },
-                              })
-                            }
-                            className={styles.formInput}
-                          />
+                          renderSpecInput(attr)
                         )}
                       </div>
                     ))}

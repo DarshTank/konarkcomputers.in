@@ -5,7 +5,6 @@ import {
   Phone,
   MapPin,
   Monitor,
-  MessageSquare,
   Wrench,
   Wifi,
   ArrowRight,
@@ -21,47 +20,22 @@ import { GoogleReviews } from "@/components/GoogleReviews/GoogleReviews";
 import { BUSINESS } from "@/lib/business";
 import { YEARS_OF_EXPERIENCE } from "@/lib/constants";
 import styles from "./page.module.css";
+import { OG_IMAGES } from "@/lib/seo";
 
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
-  title: "Computer & Laptop Repair in Rajkot | Konark Computers – Since 1999",
+  title: { absolute: "Computer & Laptop Repair in Rajkot Since 1999 | Konark Computers" },
   description: `Computer & laptop repair in Rajkot since 1999. ${YEARS_OF_EXPERIENCE}+ years of trusted IT support, chip-level service & parts. Call +91 942 642 9416 for doorstep service.`,
   alternates: {
     canonical: "/",
   },
   openGraph: {
-    title: "Computer & Laptop Repair in Rajkot | Konark Computers – Since 1999",
+    images: OG_IMAGES,
+    title: { absolute: "Computer & Laptop Repair in Rajkot Since 1999 | Konark Computers" },
     description: `Computer & laptop repair in Rajkot since 1999. ${YEARS_OF_EXPERIENCE}+ years of trusted IT support, chip-level service & parts. Call +91 942 642 9416.`,
     url: "/",
   },
 };
-
-const highlights = [
-  {
-    icon: <Monitor size={32} />,
-    title: "Welcome",
-    description:
-      "We resolve all types of computer and laptop problems and improve speed and performance. Our technicians provide support for all brands — HP, Dell, Lenovo, Asus, Sony, Acer, Samsung and Toshiba.",
-  },
-  {
-    icon: <Wifi size={32} />,
-    title: "Networking",
-    description:
-      "We configure your wireless router, secure your network, and show you how to use it safely — preventing vulnerabilities and keeping your office connected.",
-  },
-  {
-    icon: <MessageSquare size={32} />,
-    title: "Consulting",
-    description:
-      "Worried about technology reliability? Confused about what you need? We answer all your technology questions so you can focus on growing your business.",
-  },
-  {
-    icon: <Wrench size={32} />,
-    title: "Service",
-    description:
-      "Fast doorstep support — critical inspection for defects, virus checking, system tuning, software conflicts, and internet browsing errors resolved.",
-  },
-];
 
 const localServices = [
   {

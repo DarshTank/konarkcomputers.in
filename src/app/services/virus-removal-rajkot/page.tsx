@@ -2,16 +2,18 @@ import type { Metadata } from "next";
 import { LandingPageTemplate, type LandingPageContent } from "@/components/LandingPage/LandingPageTemplate";
 import { BUSINESS } from "@/lib/business";
 import { YEARS_OF_EXPERIENCE } from "@/lib/constants";
+import { OG_IMAGES } from "@/lib/seo";
 
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
-  title: "Virus & Malware Removal in Rajkot – Spyware Cleanup & System Tuning",
+  title: "Virus & Malware Removal in Rajkot",
   description: `Fast virus & malware removal in Rajkot by Konark Computers. Deep malware scans, adware eradication, system speed recovery. Call ${BUSINESS.phoneDisplay}.`,
   alternates: {
     canonical: "/services/virus-removal-rajkot",
   },
   openGraph: {
-    title: "Virus & Malware Removal in Rajkot – Spyware Cleanup & System Tuning",
+    images: OG_IMAGES,
+    title: "Virus & Malware Removal in Rajkot",
     description: `Protect your data with professional virus and malware cleanup in Rajkot. Eradicate trojans, ransomware, and spyware safely. Call ${BUSINESS.phoneDisplay}.`,
     url: "/services/virus-removal-rajkot",
   },

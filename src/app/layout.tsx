@@ -7,6 +7,7 @@ import { Footer } from "@/components/Footer/Footer";
 import { LocalBusinessJsonLd } from "@/components/Seo/LocalBusinessJsonLd";
 import { FloatingCallButton } from "@/components/FloatingCallButton/FloatingCallButton";
 import { YEARS_OF_EXPERIENCE } from "@/lib/constants";
+import { OG_IMAGES } from "@/lib/seo";
 
 const dmSerifDisplay = DM_Serif_Display({
   weight: "400",
@@ -28,8 +29,8 @@ const siteDescription = `Computer & laptop repair in Rajkot since 1999. ${YEARS_
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: "Computer & Laptop Repair in Rajkot | Konark Computers – Since 1999",
-    template: "%s | Konark Computers Rajkot",
+    default: "Computer & Laptop Repair in Rajkot Since 1999 | Konark Computers",
+    template: "%s | Konark Computers",
   },
   description: siteDescription,
   applicationName: "Konark Computers",
@@ -45,16 +46,18 @@ export const metadata: Metadata = {
   },
   openGraph: {
     siteName: "Konark Computers",
-    title: "Computer & Laptop Repair in Rajkot | Konark Computers – Since 1999",
+    title: "Computer & Laptop Repair in Rajkot Since 1999 | Konark Computers",
     description: siteDescription,
     type: "website",
     locale: "en_IN",
     url: "/",
+    images: OG_IMAGES,
   },
+  // No title/description here: pages inherit this object as-is, so they would
+  // all show the home page's text. X falls back to each page's og:title.
   twitter: {
     card: "summary_large_image",
-    title: "Computer & Laptop Repair in Rajkot | Konark Computers – Since 1999",
-    description: siteDescription,
+    images: OG_IMAGES.map((image) => image.url),
   },
   // verification: { google: "TODO(owner)" },
 };

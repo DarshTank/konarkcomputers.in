@@ -1,5 +1,5 @@
 /**
- * Firestore document types for Konark Computers quotation system.
+ * Record types for the Konark Computers quotation system.
  *
  * Monetary convention:
  *   - Money is stored as INTEGER PAISE (1 rupee = 100 paise). NEVER use floats.
@@ -7,15 +7,29 @@
  */
 
 // ---------------------------------------------------------------------------
-// Firestore Timestamp
+// Timestamps
 // ---------------------------------------------------------------------------
 
-/** Firestore Timestamp representation (seconds + nanoseconds since epoch). */
-export type FirestoreTimestamp = { seconds: number; nanoseconds: number };
+/** A point in time as stored in records: seconds + nanoseconds since the epoch. */
+export type StoredTimestamp = { seconds: number; nanoseconds: number };
 
 // ---------------------------------------------------------------------------
 // Category
 // ---------------------------------------------------------------------------
+
+/**
+ * Image shown for a category. `upload` images live in Vercel Blob and keep the
+ * pathname so they can be deleted; `link` images are an external URL the admin
+ * pasted, which Next cannot optimise and so is rendered as-is.
+ */
+export interface CategoryImage {
+  url: string;
+  source: 'upload' | 'link';
+  pathname?: string;
+  alt?: string;
+  updatedAt?: StoredTimestamp;
+  updatedBy?: string;
+}
 
 export interface Category {
   id: string;
@@ -29,10 +43,11 @@ export interface Category {
   iconKey: string; // Lucide icon name
   description?: string;
   group?: string;
+  image?: CategoryImage;
   defaultGstRateBps?: number;
   defaultHsnCode?: string;
-  createdAt?: FirestoreTimestamp;
-  updatedAt?: FirestoreTimestamp;
+  createdAt?: StoredTimestamp;
+  updatedAt?: StoredTimestamp;
 }
 
 // ---------------------------------------------------------------------------
@@ -45,8 +60,8 @@ export interface Brand {
   slug: string;
   isActive: boolean;
   logoImage?: ProductImage;
-  createdAt?: FirestoreTimestamp;
-  updatedAt?: FirestoreTimestamp;
+  createdAt?: StoredTimestamp;
+  updatedAt?: StoredTimestamp;
 }
 
 // ---------------------------------------------------------------------------
@@ -67,8 +82,8 @@ export interface AttributeDefinition {
   compatKey: boolean; // used in compatibility engine
   displayOrder: number;
   required: boolean;
-  createdAt?: FirestoreTimestamp;
-  updatedAt?: FirestoreTimestamp;
+  createdAt?: StoredTimestamp;
+  updatedAt?: StoredTimestamp;
 }
 
 // ---------------------------------------------------------------------------
@@ -86,7 +101,7 @@ export interface ProductImage {
   height?: number;
   contentType: string;
   sizeBytes: number;
-  uploadedAt: FirestoreTimestamp;
+  uploadedAt: StoredTimestamp;
   uploadedBy: string;
 }
 
@@ -135,8 +150,8 @@ export interface Product {
   images: ProductImage[];
   isActive: boolean;
   searchKeywords: string[];
-  createdAt: FirestoreTimestamp;
-  updatedAt: FirestoreTimestamp;
+  createdAt: StoredTimestamp;
+  updatedAt: StoredTimestamp;
   createdBy: string;
   externalKey?: string;
   source?: {
@@ -144,14 +159,34 @@ export interface Product {
     rawName: string;
     priceUsd?: number;
     url?: string;
-    scrapedAt: FirestoreTimestamp;
-    lastSeenAt: FirestoreTimestamp;
+    scrapedAt: StoredTimestamp;
+    lastSeenAt: StoredTimestamp;
     derivedFields: string[];
   };
   isPublished?: boolean;
   platform?: 'intel' | 'ryzen';
   buildEligible?: boolean;
   buildEligibleOverride?: boolean;
+  /** Where the current price came from (shown in admin; never to customers). */
+  priceSource?: ProductPriceSource;
+}
+
+/**
+ * verified  = confirmed by the shop (admin "Mark verified")
+ * reference = taken from a dated Indian retailer listing (retailer/url/checkedAt set)
+ * estimate  = shop estimate, not yet confirmed
+ * unpriced  = no Indian price known; product must stay unpublished
+ */
+export type PriceConfidence = 'verified' | 'reference' | 'estimate' | 'unpriced';
+
+export interface ProductPriceSource {
+  confidence: PriceConfidence;
+  retailer?: string;
+  url?: string;
+  checkedAt?: StoredTimestamp;
+  note?: string;
+  /** Converted US price kept for reference only (ALL-latest source). */
+  usPriceInrPaise?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -167,8 +202,8 @@ export interface ServiceItem {
   gstRateBps: number;
   isActive: boolean;
   autoAddToBuilds?: boolean;
-  createdAt?: FirestoreTimestamp;
-  updatedAt?: FirestoreTimestamp;
+  createdAt?: StoredTimestamp;
+  updatedAt?: StoredTimestamp;
 }
 
 // ---------------------------------------------------------------------------
@@ -192,8 +227,8 @@ export interface CompatibilityRule {
   severity: ConstraintSeverity;
   message: string;
   isActive: boolean;
-  createdAt?: FirestoreTimestamp;
-  updatedAt?: FirestoreTimestamp;
+  createdAt?: StoredTimestamp;
+  updatedAt?: StoredTimestamp;
 }
 
 // ---------------------------------------------------------------------------
@@ -224,7 +259,7 @@ export interface CompanySettings {
 
 export interface QuoteSettings {
   enabled: boolean; // Controls whether /quote is accessible and visible in navbar
-  updatedAt?: FirestoreTimestamp;
+  updatedAt?: StoredTimestamp;
   updatedBy?: string;
 }
 
@@ -250,6 +285,9 @@ export interface QuoteItemSnapshot {
   sku: string;
   name: string;
   imageUrl?: string;
+  /** Category of the product, used to fall back to the category image.
+      Absent on service lines and on quotes issued before this was stored. */
+  categoryId?: string;
   categoryName: string;
   brandName: string;
   specsSummary: string;
@@ -287,12 +325,12 @@ export interface QuoteSwapSnapshot {
   originalProductId: string;
   replacementProductId: string;
   replacementName: string;
-  selectedAt: FirestoreTimestamp;
+  selectedAt: StoredTimestamp;
 }
 
 export interface QuoteStatusEntry {
   status: QuoteStatus;
-  timestamp: FirestoreTimestamp;
+  timestamp: StoredTimestamp;
   changedBy?: string;
   note?: string;
 }
@@ -321,11 +359,11 @@ export interface Quote {
   catalogVersion?: string;
   selectedSwaps?: QuoteSwapSnapshot[];
   warnings: string[];
-  validUntil: FirestoreTimestamp;
+  validUntil: StoredTimestamp;
   pdfBlobPathname?: string;
   notes?: string; // customer notes
   internalNotes?: string; // admin notes
-  createdAt: FirestoreTimestamp;
+  createdAt: StoredTimestamp;
   statusHistory: QuoteStatusEntry[];
 }
 
@@ -380,7 +418,7 @@ export interface AdminAuditEntry {
   docId: string;
   before?: Record<string, unknown>;
   after?: Record<string, unknown>;
-  timestamp: FirestoreTimestamp;
+  timestamp: StoredTimestamp;
 }
 
 // ---------------------------------------------------------------------------
@@ -395,6 +433,6 @@ export interface AdminUser {
   displayName: string;
   role: AdminRole;
   isActive: boolean;
-  createdAt: FirestoreTimestamp;
-  lastLoginAt?: FirestoreTimestamp;
+  createdAt: StoredTimestamp;
+  lastLoginAt?: StoredTimestamp;
 }

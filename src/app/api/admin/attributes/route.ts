@@ -1,35 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidateTag } from 'next/cache';
-import { getAdminDb } from '@/lib/firebase/admin';
-import { verifyAdminRequest } from '@/lib/firebase/auth';
+import { listDocs, mergeDoc, putDoc } from '@/lib/db/store';
+import { readFailureResponse, writeFailureResponse } from '@/lib/db/responses';
+import { verifyAdminRequest, unauthorizedResponse } from '@/lib/auth/admin';
 import { attributeDefinitionInputSchema } from '@/lib/db/schemas';
 import type { AttributeDefinition } from '@/lib/db/types';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const user = await verifyAdminRequest(request);
+  if (!user) return unauthorizedResponse();
   try {
-    let attributes: AttributeDefinition[] = [];
-    try {
-      const db = getAdminDb();
-      if (db) {
-        const snap = await db.collection('attributeDefinitions').orderBy('displayOrder', 'asc').get();
-        attributes = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
-      }
-    } catch (error) {
-      console.warn('Could not read attributes from Firestore:', error);
-    }
-
+    const attributes = await listDocs<AttributeDefinition>('attribute_definitions', { orderBy: 'display_order' });
     return NextResponse.json({ attributes });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return readFailureResponse('attributes', error);
   }
 }
 
 export async function POST(request: NextRequest) {
+  const user = await verifyAdminRequest(request);
+  if (!user) return unauthorizedResponse();
   try {
-    const user = await verifyAdminRequest(request);
     const body = await request.json();
     const parsed = attributeDefinitionInputSchema.safeParse(body);
-
     if (!parsed.success) {
       return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
     }
@@ -44,16 +37,11 @@ export async function POST(request: NextRequest) {
     };
 
     try {
-      const db = getAdminDb();
-      if (db) {
-        await db.collection('attributeDefinitions').doc(newId).set(attrDoc);
-      }
-    } catch {}
-
-    try {
-      revalidateTag('catalog');
-    } catch {}
-
+      await putDoc('attribute_definitions', newId, attrDoc as unknown as Record<string, unknown>);
+    } catch (error) {
+      return writeFailureResponse('the attribute', error);
+    }
+    try { revalidateTag('catalog'); } catch {}
     return NextResponse.json({ success: true, attribute: attrDoc });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -61,24 +49,18 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const user = await verifyAdminRequest(request);
+  if (!user) return unauthorizedResponse();
   try {
-    const user = await verifyAdminRequest(request);
-    const body = await request.json();
-    const { id, ...rest } = body;
-
+    const { id, ...rest } = await request.json();
     if (!id) return NextResponse.json({ error: 'ID required' }, { status: 400 });
 
     try {
-      const db = getAdminDb();
-      if (db) {
-        await db.collection('attributeDefinitions').doc(id).set(rest, { merge: true });
-      }
-    } catch {}
-
-    try {
-      revalidateTag('catalog');
-    } catch {}
-
+      await mergeDoc('attribute_definitions', id, rest);
+    } catch (error) {
+      return writeFailureResponse('the attribute', error);
+    }
+    try { revalidateTag('catalog'); } catch {}
     return NextResponse.json({ success: true });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });

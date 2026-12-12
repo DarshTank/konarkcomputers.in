@@ -4,7 +4,7 @@ import { z } from 'zod';
 // Primitive & Reusable Validators
 // ---------------------------------------------------------------------------
 
-export const firestoreTimestampSchema = z.object({
+export const storedTimestampSchema = z.object({
   seconds: z.number().int(),
   nanoseconds: z.number().int(),
 });
@@ -55,8 +55,25 @@ export const categorySchema = z.object({
   isActive: z.boolean().default(true),
   deviceScope: z.enum(['desktop', 'laptop', 'both']).default('both'),
   iconKey: z.string().default('Box'),
-  createdAt: firestoreTimestampSchema,
-  updatedAt: firestoreTimestampSchema,
+  // `group` drives the grouped rows on the admin categories screen, and
+  // `description` is shown there too. Both must stay in the schema: the create
+  // route writes only validated fields, so anything omitted here is dropped.
+  group: z.string().max(60).trim().optional(),
+  description: z.string().max(500).trim().optional(),
+  image: z
+    .object({
+      url: z.string().url().max(2000),
+      source: z.enum(['upload', 'link']),
+      pathname: z.string().max(500).optional(),
+      alt: z.string().max(200).optional(),
+      updatedAt: storedTimestampSchema.optional(),
+      updatedBy: z.string().max(200).optional(),
+    })
+    .nullable()
+    .optional(),
+  productCount: z.number().int().min(0).optional(),
+  createdAt: storedTimestampSchema,
+  updatedAt: storedTimestampSchema,
   defaultGstRateBps: z.number().int().min(0).max(10000).optional(),
   defaultHsnCode: hsnSchema.optional(),
 });
@@ -66,6 +83,9 @@ export const categoryInputSchema = categorySchema.omit({
   createdAt: true,
   updatedAt: true,
 });
+
+/** Partial form of the input schema, for PUT/merge updates. */
+export const categoryUpdateSchema = categoryInputSchema.partial();
 
 // ---------------------------------------------------------------------------
 // Brand Schema
@@ -82,7 +102,7 @@ export const productImageSchema = z.object({
   height: z.number().optional(),
   contentType: z.string(),
   sizeBytes: z.number().int().nonnegative(),
-  uploadedAt: firestoreTimestampSchema,
+  uploadedAt: storedTimestampSchema,
   uploadedBy: z.string(),
 });
 
@@ -92,8 +112,8 @@ export const brandSchema = z.object({
   slug: slugSchema,
   isActive: z.boolean().default(true),
   logoImage: productImageSchema.optional(),
-  createdAt: firestoreTimestampSchema,
-  updatedAt: firestoreTimestampSchema,
+  createdAt: storedTimestampSchema,
+  updatedAt: storedTimestampSchema,
 });
 
 export const brandInputSchema = brandSchema.omit({
@@ -118,8 +138,8 @@ export const attributeDefinitionSchema = z.object({
   compatKey: z.boolean().default(false),
   displayOrder: z.number().int().default(0),
   required: z.boolean().default(false),
-  createdAt: firestoreTimestampSchema,
-  updatedAt: firestoreTimestampSchema,
+  createdAt: storedTimestampSchema,
+  updatedAt: storedTimestampSchema,
 });
 
 export const attributeDefinitionInputSchema = attributeDefinitionSchema.omit({
@@ -168,8 +188,8 @@ export const productSchema = z.object({
   images: z.array(productImageSchema).default([]),
   isActive: z.boolean().default(true),
   searchKeywords: z.array(z.string().toLowerCase().trim()).default([]),
-  createdAt: firestoreTimestampSchema,
-  updatedAt: firestoreTimestampSchema,
+  createdAt: storedTimestampSchema,
+  updatedAt: storedTimestampSchema,
   createdBy: z.string().default('system'),
   brandName: z.string().optional(),
   externalKey: z.string().optional(),
@@ -178,14 +198,22 @@ export const productSchema = z.object({
     rawName: z.string(),
     priceUsd: z.number().nonnegative().optional(),
     url: z.string().url().optional(),
-    scrapedAt: firestoreTimestampSchema,
-    lastSeenAt: firestoreTimestampSchema,
+    scrapedAt: storedTimestampSchema,
+    lastSeenAt: storedTimestampSchema,
     derivedFields: z.array(z.string()),
   }).optional(),
   isPublished: z.boolean().default(false),
   platform: z.enum(['intel', 'ryzen']).optional(),
   buildEligible: z.boolean().default(false),
   buildEligibleOverride: z.boolean().optional(),
+  priceSource: z.object({
+    confidence: z.enum(['verified', 'reference', 'estimate', 'unpriced']),
+    retailer: z.string().max(100).optional(),
+    url: z.string().max(1000).optional(),
+    checkedAt: storedTimestampSchema.optional(),
+    note: z.string().max(500).optional(),
+    usPriceInrPaise: z.number().int().nonnegative().optional(),
+  }).optional(),
 });
 
 export const productInputSchema = productSchema.omit({
@@ -206,8 +234,8 @@ export const serviceItemSchema = z.object({
   priceIncludesGst: z.boolean().default(true),
   gstRateBps: z.number().int().min(0).max(10000).default(1800),
   isActive: z.boolean().default(true),
-  createdAt: firestoreTimestampSchema,
-  updatedAt: firestoreTimestampSchema,
+  createdAt: storedTimestampSchema,
+  updatedAt: storedTimestampSchema,
   autoAddToBuilds: z.boolean().optional(),
 });
 
@@ -229,8 +257,8 @@ export const compatibilityRuleSchema = z.object({
   severity: z.enum(['block', 'warn']).default('block'),
   message: z.string().min(1).max(250).trim(),
   isActive: z.boolean().default(true),
-  createdAt: firestoreTimestampSchema,
-  updatedAt: firestoreTimestampSchema,
+  createdAt: storedTimestampSchema,
+  updatedAt: storedTimestampSchema,
 });
 
 export const compatibilityRuleInputSchema = compatibilityRuleSchema.omit({

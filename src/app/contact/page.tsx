@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { BUSINESS } from "@/lib/business";
 import styles from "./page.module.css";
+import { OG_IMAGES } from "@/lib/seo";
 
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
@@ -20,6 +21,7 @@ export const metadata: Metadata = {
     canonical: "/contact",
   },
   openGraph: {
+    images: OG_IMAGES,
     title: "Contact & Location – Gondal Road, Rajkot",
     description: `Contact Konark Computers on Gondal Road, Rajkot. Visit our workshop or call ${BUSINESS.phoneDisplay} for computer and laptop repair quotes.`,
     url: "/contact",

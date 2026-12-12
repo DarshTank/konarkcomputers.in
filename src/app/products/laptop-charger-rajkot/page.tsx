@@ -2,16 +2,18 @@ import type { Metadata } from "next";
 import { LandingPageTemplate, type LandingPageContent } from "@/components/LandingPage/LandingPageTemplate";
 import { BUSINESS } from "@/lib/business";
 import { YEARS_OF_EXPERIENCE } from "@/lib/constants";
+import { OG_IMAGES } from "@/lib/seo";
 
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
-  title: "Laptop Charger in Rajkot – Original Adapters for Dell, HP, Lenovo, Asus",
+  title: "Original Laptop Chargers in Rajkot",
   description: `Original & compatible laptop chargers in Rajkot by Konark Computers. Surge-protected power adapters with replacement warranty. Call ${BUSINESS.phoneDisplay}.`,
   alternates: {
     canonical: "/products/laptop-charger-rajkot",
   },
   openGraph: {
-    title: "Laptop Charger in Rajkot – Original Adapters for Dell, HP, Lenovo, Asus",
+    images: OG_IMAGES,
+    title: "Original Laptop Chargers in Rajkot",
     description: `Buy genuine laptop chargers in Rajkot. High safety, surge protection, and replacement warranty for all laptop brands. Call ${BUSINESS.phoneDisplay}.`,
     url: "/products/laptop-charger-rajkot",
   },

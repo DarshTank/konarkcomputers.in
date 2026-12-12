@@ -2,16 +2,18 @@ import type { Metadata } from "next";
 import { LandingPageTemplate, type LandingPageContent } from "@/components/LandingPage/LandingPageTemplate";
 import { BUSINESS } from "@/lib/business";
 import { YEARS_OF_EXPERIENCE } from "@/lib/constants";
+import { OG_IMAGES } from "@/lib/seo";
 
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
-  title: "Laptop Screen Replacement in Rajkot – Cracked & LED Display Repair",
+  title: "Laptop Screen Replacement in Rajkot",
   description: `Fast laptop screen replacement in Rajkot by Konark Computers. HD, FHD, IPS screens for Dell, HP, Lenovo, Acer, Asus. Call ${BUSINESS.phoneDisplay}.`,
   alternates: {
     canonical: "/products/laptop-screen-replacement-rajkot",
   },
   openGraph: {
-    title: "Laptop Screen Replacement in Rajkot – Cracked & LED Display Repair",
+    images: OG_IMAGES,
+    title: "Laptop Screen Replacement in Rajkot",
     description: `Cracked or flickering laptop screen in Rajkot? Konark Computers installs genuine Grade-A LED/LCD panels with warranty. Call ${BUSINESS.phoneDisplay}.`,
     url: "/products/laptop-screen-replacement-rajkot",
   },

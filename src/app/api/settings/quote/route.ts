@@ -17,8 +17,9 @@ export async function GET() {
         },
       }
     );
-  } catch (error: any) {
-    return NextResponse.json({ enabled: true, error: error.message }, { status: 200 });
+  } catch (error) {
+    console.error('[settings/quote] read failed:', error);
+    return NextResponse.json({ enabled: true }, { status: 200 });
   }
 }
 

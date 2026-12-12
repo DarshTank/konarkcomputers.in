@@ -185,7 +185,14 @@ export function Footer() {
       {/* Bottom Bar */}
       <div className={styles.bottomBar}>
         <div className={`container ${styles.bottomBarInner}`}>
-          <span>© {new Date().getFullYear()} Konark Computers. All Rights Reserved.</span>
+          <span>
+            © {new Date().getFullYear()} Konark Computers. All Rights Reserved.
+            <span className={styles.legalLinks}>
+              <Link href="/privacy-policy" className={styles.devLink}>Privacy Policy</Link>
+              {' · '}
+              <Link href="/terms" className={styles.devLink}>Terms of Service</Link>
+            </span>
+          </span>
           <span className={styles.credit}>
             Est. 1999 — Rajkot, Gujarat &nbsp;•&nbsp; Developed by{' '}
             <a

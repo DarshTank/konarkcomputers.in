@@ -10,10 +10,6 @@ import {
   Search,
   Eye,
   User,
-  Phone,
-  Mail,
-  MapPin,
-  FileSpreadsheet,
   Package,
   X,
 } from 'lucide-react';
@@ -146,16 +142,16 @@ export default function AdminQuotesPage() {
           </div>
 
           <div style={{ overflowX: 'auto' }}>
-            <table className={styles.dataTable}>
+            <table className={`${styles.dataTable} ${styles.quotesTable}`}>
               <thead>
                 <tr>
-                  <th>Quote #</th>
-                  <th>Date</th>
-                  <th>Customer Details</th>
-                  <th>Products / Items</th>
-                  <th>Grand Total</th>
-                  <th>Status</th>
-                  <th>Actions</th>
+                  <th className={styles.quoteNumberColumn}>Quote #</th>
+                  <th className={styles.quoteDateColumn}>Date</th>
+                  <th className={styles.quoteCustomerColumn}>Customer Details</th>
+                  <th className={styles.quoteItemsColumn}>Products / Items</th>
+                  <th className={styles.quoteTotalColumn}>Grand Total</th>
+                  <th className={styles.quoteStatusColumn}>Status</th>
+                  <th className={styles.quoteActionsColumn}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -167,7 +163,7 @@ export default function AdminQuotesPage() {
 
                     return (
                       <tr key={q.id}>
-                        <td>
+                        <td className={styles.quoteNumberColumn}>
                           <button
                             type="button"
                             onClick={() => {
@@ -190,10 +186,10 @@ export default function AdminQuotesPage() {
                             {q.quoteNumber}
                           </button>
                         </td>
-                        <td style={{ fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
+                        <td className={styles.quoteDateColumn} style={{ fontSize: '0.8rem' }}>
                           {dateStr}
                         </td>
-                        <td>
+                        <td className={styles.quoteCustomerColumn}>
                           <div>
                             <strong>{q.customer?.name}</strong>
                             {q.customer?.company && (
@@ -209,7 +205,7 @@ export default function AdminQuotesPage() {
                             </div>
                           </div>
                         </td>
-                        <td>
+                        <td className={styles.quoteItemsColumn}>
                           <div style={{ maxWidth: '320px' }}>
                             <div style={{ fontWeight: 700, fontSize: '0.78rem', color: '#0f172a' }}>
                               {q.items?.length || 0} {q.items?.length === 1 ? 'item' : 'items'}
@@ -239,12 +235,12 @@ export default function AdminQuotesPage() {
                             </div>
                           </div>
                         </td>
-                        <td>
+                        <td className={styles.quoteTotalColumn}>
                           <strong style={{ fontSize: '0.9rem', color: '#0f172a' }}>
                             {formatPaise(q.totals?.grandTotalPaise || 0)}
                           </strong>
                         </td>
-                        <td>
+                        <td className={styles.quoteStatusColumn}>
                           <button
                             type="button"
                             onClick={() => {
@@ -277,7 +273,7 @@ export default function AdminQuotesPage() {
                             {q.status}
                           </button>
                         </td>
-                        <td>
+                        <td className={styles.quoteActionsColumn}>
                           <div style={{ display: 'flex', gap: '6px' }}>
                             <button
                               type="button"
@@ -512,7 +508,7 @@ export default function AdminQuotesPage() {
                 <Package size={14} /> Requested Products &amp; Pricing Breakdown
               </div>
 
-              <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden' }}>
+              <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
                   <thead style={{ background: '#f1f5f9' }}>
                     <tr style={{ borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>

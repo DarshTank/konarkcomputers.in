@@ -2,16 +2,18 @@ import type { Metadata } from "next";
 import { LandingPageTemplate, type LandingPageContent } from "@/components/LandingPage/LandingPageTemplate";
 import { BUSINESS } from "@/lib/business";
 import { YEARS_OF_EXPERIENCE } from "@/lib/constants";
+import { OG_IMAGES } from "@/lib/seo";
 
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
-  title: "Laptop Battery in Rajkot – Original & Replacement Batteries with Warranty",
+  title: "Laptop Battery Replacement in Rajkot",
   description: `Genuine laptop batteries in Rajkot for Dell, HP, Lenovo, Acer, Asus. High backup, replacement warranty by Konark Computers. Call ${BUSINESS.phoneDisplay}.`,
   alternates: {
     canonical: "/products/laptop-battery-rajkot",
   },
   openGraph: {
-    title: "Laptop Battery in Rajkot – Original & Replacement Batteries with Warranty",
+    images: OG_IMAGES,
+    title: "Laptop Battery Replacement in Rajkot",
     description: `Buy original & compatible laptop batteries in Rajkot. Long backup, brand warranty, instant fitting for Dell, HP, Lenovo, Asus. Call ${BUSINESS.phoneDisplay}.`,
     url: "/products/laptop-battery-rajkot",
   },

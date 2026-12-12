@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import styles from "./PageHero.module.css";
@@ -5,9 +6,11 @@ import styles from "./PageHero.module.css";
 interface PageHeroProps {
   title: string;
   breadcrumb: { label: string; href?: string }[];
+  /** Optional content under the breadcrumb, e.g. a short notice. */
+  children?: ReactNode;
 }
 
-export function PageHero({ title, breadcrumb }: PageHeroProps) {
+export function PageHero({ title, breadcrumb, children }: PageHeroProps) {
   return (
     <section className={styles.hero}>
       <div className={styles.grid} />
@@ -27,6 +30,7 @@ export function PageHero({ title, breadcrumb }: PageHeroProps) {
             </span>
           ))}
         </nav>
+        {children && <div className={styles.extra}>{children}</div>}
       </div>
     </section>
   );

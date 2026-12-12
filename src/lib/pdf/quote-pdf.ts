@@ -1,7 +1,8 @@
-import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
+import { PDFDocument, rgb, StandardFonts, type PDFFont } from 'pdf-lib';
 import fs from 'fs';
 import path from 'path';
 import type { Quote } from '../db/types';
+import { getCategoryImage } from '../catalog/category-images';
 
 /**
  * Format date as DD-MM-YYYY (e.g. 18-09-2026)
@@ -18,6 +19,25 @@ function formatDateDDMMYYYY(seconds?: number): string {
  * Safely embed product or logo image (PNG / JPG) into PDF.
  * Handles both remote URLs and local /public files.
  */
+/**
+ * pdf-lib's standard fonts are WinAnsi-encoded and throw on any character
+ * outside that set, which aborts the whole PDF. Product names, customer notes
+ * and shop settings are free text, so one stray glyph must not cost the
+ * customer their quotation. The rupee sign is the common case and gets a
+ * readable substitute; anything else unencodable is dropped.
+ */
+const WINANSI_SAFE = /^[\u0020-\u007E\u00A0-\u00FF\u20AC\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u017D\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u017E\u0178]*$/;
+
+export function toWinAnsi(text: string): string {
+  if (WINANSI_SAFE.test(text)) return text;
+  return Array.from(text)
+    .map((ch) => {
+      if (ch === '\u20B9') return 'Rs';
+      return WINANSI_SAFE.test(ch) ? ch : '';
+    })
+    .join('');
+}
+
 async function loadImage(pdfDoc: PDFDocument, url?: string) {
   if (!url) return null;
   try {
@@ -72,6 +92,16 @@ async function loadImage(pdfDoc: PDFDocument, url?: string) {
 export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create();
   const page = pdfDoc.addPage([595.28, 841.89]); // Standard A4 in points
+
+  // Every string drawn below is sanitised, so no single character can abort
+  // the document.
+  const drawText: typeof page.drawText = (text, options) =>
+    page.drawText(toWinAnsi(text), options);
+
+  // Measuring throws on the same characters drawing does, so it is sanitised
+  // identically — otherwise the layout maths would crash before any drawing.
+  const textWidth = (font: PDFFont, text: string, size: number) =>
+    font.widthOfTextAtSize(toWinAnsi(text), size);
   const { width, height } = page.getSize();
 
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
@@ -127,7 +157,7 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
       });
     } else {
       // Fallback text logo
-      page.drawText(company.legalName || 'Konark Computers', {
+      drawText(company.legalName || 'Konark Computers', {
         x: leftMargin,
         y: headerTop - 18,
         size: 16,
@@ -141,8 +171,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   const rightEdge = leftMargin + tableWidth;
 
   const legalNameStr = company.legalName || 'Konark Computers';
-  const legalNameW = fontBold.widthOfTextAtSize(legalNameStr, 13);
-  page.drawText(legalNameStr, {
+  const legalNameW = textWidth(fontBold, legalNameStr, 13);
+  drawText(legalNameStr, {
     x: rightEdge - legalNameW,
     y: headerTop - 12,
     size: 13,
@@ -151,8 +181,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   });
 
   const subtitleStr = 'Computer & Laptop Solutions, IT Hardware & Networking';
-  const subtitleW = fontRegular.widthOfTextAtSize(subtitleStr, 7.5);
-  page.drawText(subtitleStr, {
+  const subtitleW = textWidth(fontRegular, subtitleStr, 7.5);
+  drawText(subtitleStr, {
     x: rightEdge - subtitleW,
     y: headerTop - 23,
     size: 7.5,
@@ -161,8 +191,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   });
 
   const addressStr = company.address || 'Rajkot, Gujarat, India';
-  const addressW = fontRegular.widthOfTextAtSize(addressStr, 7.5);
-  page.drawText(addressStr, {
+  const addressW = textWidth(fontRegular, addressStr, 7.5);
+  drawText(addressStr, {
     x: rightEdge - addressW,
     y: headerTop - 33,
     size: 7.5,
@@ -171,8 +201,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   });
 
   const contactStr = `Phone: ${company.phone || '+91 942 642 9416'}   Email: ${company.email || 'omesh_tank@yahoo.com'}`;
-  const contactW = fontRegular.widthOfTextAtSize(contactStr, 7.5);
-  page.drawText(contactStr, {
+  const contactW = textWidth(fontRegular, contactStr, 7.5);
+  drawText(contactStr, {
     x: rightEdge - contactW,
     y: headerTop - 43,
     size: 7.5,
@@ -182,8 +212,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
 
   if (company.gstin) {
     const gstinStr = `GSTIN: ${company.gstin}`;
-    const gstinW = fontBold.widthOfTextAtSize(gstinStr, 8);
-    page.drawText(gstinStr, {
+    const gstinW = textWidth(fontBold, gstinStr, 8);
+    drawText(gstinStr, {
       x: rightEdge - gstinW,
       y: headerTop - 54,
       size: 8,
@@ -208,7 +238,7 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
 
   // Customer Name (Left)
   const custLabel = `Customer: ${customerName}`;
-  page.drawText(custLabel, {
+  drawText(custLabel, {
     x: leftMargin,
     y: custRowY,
     size: 11,
@@ -218,8 +248,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
 
   // Customer Phone (if present)
   if (quote.customer?.phone) {
-    page.drawText(`(M: ${quote.customer.phone})`, {
-      x: leftMargin + fontBold.widthOfTextAtSize(custLabel, 11) + 8,
+    drawText(`(M: ${quote.customer.phone})`, {
+      x: leftMargin + textWidth(fontBold, custLabel, 11) + 8,
       y: custRowY,
       size: 9.5,
       font: fontRegular,
@@ -229,8 +259,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
 
   // Quote Number & Date (Right)
   const metaRightStr = `${quote.quoteNumber ? quote.quoteNumber + '   ' : ''}Date: ${dateStr}`;
-  const metaRightW = fontBold.widthOfTextAtSize(metaRightStr, 10.5);
-  page.drawText(metaRightStr, {
+  const metaRightW = textWidth(fontBold, metaRightStr, 10.5);
+  drawText(metaRightStr, {
     x: rightEdge - metaRightW,
     y: custRowY,
     size: 10.5,
@@ -238,16 +268,20 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
     color: black,
   });
 
+  // Height reserved for the catalog/budget line below the customer row, so
+  // the table does not start on top of it.
+  const contextLineHeight = 14;
+
   const contextParts = [
     quote.catalogVersion ? `Catalog ${quote.catalogVersion}` : '',
     quote.buildContext?.budgetPaise !== undefined
-      ? `Budget: ₹${(quote.buildContext.budgetPaise / 100).toLocaleString('en-IN')}`
+      ? `Budget: Rs ${(quote.buildContext.budgetPaise / 100).toLocaleString('en-IN')}`
       : '',
     quote.selectedSwaps?.length ? `Swaps: ${quote.selectedSwaps.length}` : '',
     quote.buildContext?.overBudget ? 'OVER BUDGET' : '',
   ].filter(Boolean).join('  •  ');
   if (contextParts) {
-    page.drawText(contextParts, {
+    drawText(contextParts, {
       x: leftMargin,
       y: custRowY - 14,
       size: 7.5,
@@ -259,7 +293,7 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   // ═══════════════════════════════════════════════════════════════════════════
   // 3. TABLE DIMENSIONS & COORDINATES
   // ═══════════════════════════════════════════════════════════════════════════
-  const tableTop = custRowY - 12;
+  const tableTop = custRowY - 12 - (contextParts ? contextLineHeight : 0);
   const headerHeight = 22;
   const orangeBarHeight = 26;
   const blueBarHeight = 22;
@@ -271,7 +305,54 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   const totalItemAreaHeight = tableTop - headerHeight - tableBottom;
 
   // 8 uniform rows to reproduce the signature sheet
-  const totalRowsCount = Math.max(8, Math.min(10, quote.items.length));
+  // Service charges are billed lines too: the table has to list them or the
+  // rows will not add up to the grand total printed at the foot of the page.
+  // CGST/SGST (or IGST) are drawn as rows of the table, the same as parts and
+  // service charges, so the sheet is one continuous list of what is billed.
+  // When prices include GST the tax is already inside the line totals above,
+  // so the rows below are a breakdown, not extra charges. Saying so is the
+  // difference between a document that adds up and one that looks wrong.
+  const allLinesInclusive = [...quote.items, ...(quote.serviceItems ?? [])]
+    .every((item) => item.priceIncludesGst);
+  const taxSuffix = allLinesInclusive ? ' - included above' : '';
+
+  const gstPercent = (quote.taxSnapshot?.defaultGstRateBps ?? 1800) / 100;
+  const taxRowLabels: Array<{ label: string; amountPaise: number }> =
+    quote.totals.igstPaise > 0
+      ? [{ label: `IGST (${gstPercent}%)${taxSuffix}`, amountPaise: quote.totals.igstPaise }]
+      : [
+          { label: `CGST (${gstPercent / 2}%)${taxSuffix}`, amountPaise: quote.totals.cgstPaise },
+          { label: `SGST (${gstPercent / 2}%)${taxSuffix}`, amountPaise: quote.totals.sgstPaise },
+        ];
+  if (quote.totals.roundOffPaise !== 0) {
+    taxRowLabels.push({ label: 'Round Off', amountPaise: quote.totals.roundOffPaise });
+  }
+
+  type BilledRow = {
+    item: {
+      name: string;
+      qty: number;
+      lineTotalPaise: number;
+      unitPricePaise?: number;
+      imageUrl?: string;
+      categoryId?: string;
+    };
+    isService: boolean;
+  };
+
+  const billedRows: BilledRow[] = [
+    ...quote.items.map((item) => ({ item, isService: false })),
+    ...(quote.serviceItems ?? []).map((item) => ({ item, isService: true })),
+    // isService keeps the image cell blank, which is what a tax line wants too.
+    ...taxRowLabels.map(({ label, amountPaise }) => ({
+      item: { name: label, qty: 1, lineTotalPaise: amountPaise },
+      isService: true,
+    })),
+  ];
+  // Never cap this: a cap silently drops billed lines off the document, so a
+  // long quote would print without its last rows (and without its tax lines).
+  // Rows get shorter instead, which is the safe way to run out of space.
+  const totalRowsCount = Math.max(8, billedRows.length);
   const rowHeight = totalItemAreaHeight / totalRowsCount;
 
   // Yellow Table Header Bar
@@ -301,7 +382,7 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   });
 
   // Header Titles
-  page.drawText('Product', {
+  drawText('Product', {
     x: leftMargin + col1Width + 10,
     y: headerY + 6.5,
     size: 10.5,
@@ -310,8 +391,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   });
 
   const totalRateHeader = 'Total Rate';
-  const totalRateHeaderW = fontBold.widthOfTextAtSize(totalRateHeader, 10.5);
-  page.drawText(totalRateHeader, {
+  const totalRateHeaderW = textWidth(fontBold, totalRateHeader, 10.5);
+  drawText(totalRateHeader, {
     x: leftMargin + col1Width + col2Width + col3Width - totalRateHeaderW - 14,
     y: headerY + 6.5,
     size: 10.5,
@@ -325,7 +406,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   let currentY = headerY;
 
   for (let i = 0; i < totalRowsCount; i++) {
-    const item = quote.items[i];
+    const row = billedRows[i];
+    const item = row?.item;
     const rowY = currentY - rowHeight;
 
     // Row border
@@ -355,9 +437,16 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
     });
 
     if (item) {
-      // Draw product image in Col 1
+      // Draw product image in Col 1. Products fall back to their category
+      // illustration; service charges are not goods and are left blank.
+      // The PNG twin is used because pdf-lib cannot embed WebP.
+      const categoryPng = item.categoryId
+        ? getCategoryImage(item.categoryId)?.replace(/\.webp$/, '.png')
+        : null;
+      const rowImageUrl = row.isService ? undefined : item.imageUrl || categoryPng || undefined;
+
       try {
-        const imageEmbed = await loadImage(pdfDoc, item.imageUrl);
+        const imageEmbed = await loadImage(pdfDoc, rowImageUrl);
         if (imageEmbed) {
           const maxImgW = col1Width - 14;
           const maxImgH = rowHeight - 8;
@@ -388,7 +477,7 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
 
       for (const w of words) {
         const testLine = currentLine ? `${currentLine} ${w}` : w;
-        if (fontBold.widthOfTextAtSize(testLine, fontSize) > maxTextWidth) {
+        if (textWidth(fontBold, testLine, fontSize) > maxTextWidth) {
           if (currentLine) lines.push(currentLine);
           currentLine = w;
         } else {
@@ -401,7 +490,7 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
       let textStartY = rowY + (rowHeight + totalTextH) / 2 - 9;
 
       for (const lineText of lines.slice(0, 3)) {
-        page.drawText(lineText, {
+        drawText(lineText, {
           x: leftMargin + col1Width + 10,
           y: textStartY,
           size: fontSize,
@@ -430,8 +519,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
       if (item.qty > 1) {
         // Line Total
         const totalText = `Rs. ${lineTotalFormatted}`;
-        const totalW = fontBold.widthOfTextAtSize(totalText, 10.5);
-        page.drawText(totalText, {
+        const totalW = textWidth(fontBold, totalText, 10.5);
+        drawText(totalText, {
           x: rateColRight - totalW,
           y: rowY + rowHeight / 2 + 3,
           size: 10.5,
@@ -441,8 +530,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
 
         // Per-item cost
         const perItemText = `(@ Rs. ${unitPriceFormatted} each)`;
-        const perItemW = fontRegular.widthOfTextAtSize(perItemText, 7.5);
-        page.drawText(perItemText, {
+        const perItemW = textWidth(fontRegular, perItemText, 7.5);
+        drawText(perItemText, {
           x: rateColRight - perItemW,
           y: rowY + rowHeight / 2 - 9,
           size: 7.5,
@@ -452,8 +541,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
       } else {
         // Single Item Rate
         const rateText = `Rs. ${lineTotalFormatted}`;
-        const rateW = fontBold.widthOfTextAtSize(rateText, 10.5);
-        page.drawText(rateText, {
+        const rateW = textWidth(fontBold, rateText, 10.5);
+        drawText(rateText, {
           x: rateColRight - rateW,
           y: rowY + (rowHeight - 10.5) / 2,
           size: 10.5,
@@ -488,7 +577,7 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   });
 
   // Call Now pill on left
-  page.drawText('Call Now', {
+  drawText('Call Now', {
     x: leftMargin + 20,
     y: orangeY + 8,
     size: 10.5,
@@ -497,7 +586,7 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   });
 
   // Tax note in middle ("With GST")
-  page.drawText('With GST', {
+  drawText('With GST', {
     x: leftMargin + col1Width + col2Width - 72,
     y: orangeY + 8,
     size: 10.5,
@@ -511,7 +600,7 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
     maximumFractionDigits: 2,
   });
   const totalFormattedText = `Rs. ${grandTotalStr}`;
-  page.drawText(totalFormattedText, {
+  drawText(totalFormattedText, {
     x: leftMargin + col1Width + col2Width + 12,
     y: orangeY + 7.5,
     size: 12,
@@ -548,7 +637,7 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   });
 
   // Phone number (Left)
-  page.drawText(company.phone || '942 642 9416', {
+  drawText(company.phone || '942 642 9416', {
     x: leftMargin + 16,
     y: blueY + 6.5,
     size: 10.5,
@@ -558,8 +647,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
 
   // Website URL (Center)
   const siteText = 'http://www.konarkcomputers.in/';
-  const siteTextW = fontBold.widthOfTextAtSize(siteText, 10.5);
-  page.drawText(siteText, {
+  const siteTextW = textWidth(fontBold, siteText, 10.5);
+  drawText(siteText, {
     x: leftMargin + (tableWidth - siteTextW) / 2,
     y: blueY + 6.5,
     size: 10.5,
@@ -569,8 +658,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
 
   // Founder Name (Right)
   const founderText = 'Omesh Tank';
-  const founderTextW = fontBold.widthOfTextAtSize(founderText, 10.5);
-  page.drawText(founderText, {
+  const founderTextW = textWidth(fontBold, founderText, 10.5);
+  drawText(founderText, {
     x: rightEdge - founderTextW - 16,
     y: blueY + 6.5,
     size: 10.5,
@@ -594,7 +683,7 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   let footerY = blueY - 14;
 
   // Terms and conditions title
-  page.drawText('Terms & Conditions:', {
+  drawText('Terms & Conditions:', {
     x: leftMargin,
     y: footerY,
     size: 8.5,
@@ -614,26 +703,7 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
     .filter(Boolean);
 
   for (const line of termsLines.slice(0, 5)) {
-    page.drawText(line, {
-      x: leftMargin + 4,
-      y: footerY,
-      size: 7.2,
-      font: fontRegular,
-      color: textGray,
-    });
-    footerY -= 9.5;
-  }
-
-  // Bank & UPI details (if provided)
-  if (company.bankName || company.bankAccountNo || company.upiId) {
-    const bankDetailsParts: string[] = [];
-    if (company.bankName) bankDetailsParts.push(`Bank: ${company.bankName}`);
-    if (company.bankAccountNo) bankDetailsParts.push(`A/C: ${company.bankAccountNo}`);
-    if (company.bankIfsc) bankDetailsParts.push(`IFSC: ${company.bankIfsc}`);
-    if (company.upiId) bankDetailsParts.push(`UPI: ${company.upiId}`);
-
-    const bankStr = bankDetailsParts.join('  |  ');
-    page.drawText(bankStr, {
+    drawText(line, {
       x: leftMargin + 4,
       y: footerY,
       size: 7.2,
@@ -648,7 +718,7 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
 
   // Editable Footer Note (e.g. "Konark Computers — Serving Rajkot Since 1999.")
   const footerNoteStr = company.footerNote || 'Konark Computers — Serving Rajkot Since 1999.';
-  page.drawText(footerNoteStr, {
+  drawText(footerNoteStr, {
     x: leftMargin,
     y: bottomNoteY,
     size: 7.5,
@@ -658,8 +728,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
 
   // Authorized Signatory text on right
   const forCompStr = `For, ${company.legalName || 'Konark Computers'}`;
-  const forCompW = fontBold.widthOfTextAtSize(forCompStr, 8);
-  page.drawText(forCompStr, {
+  const forCompW = textWidth(fontBold, forCompStr, 8);
+  drawText(forCompStr, {
     x: rightEdge - forCompW,
     y: bottomNoteY + 12,
     size: 8,
@@ -668,8 +738,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   });
 
   const authSignStr = 'Authorized Signatory';
-  const authSignW = fontRegular.widthOfTextAtSize(authSignStr, 7.5);
-  page.drawText(authSignStr, {
+  const authSignW = textWidth(fontRegular, authSignStr, 7.5);
+  drawText(authSignStr, {
     x: rightEdge - authSignW,
     y: bottomNoteY,
     size: 7.5,

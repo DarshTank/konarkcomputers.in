@@ -53,6 +53,14 @@
   }
 }
 
+/* The quote page shows a fixed cart bar along the bottom up to 1200px wide.
+   While it is on screen, sit above it instead of behind it. */
+@media (max-width: 1200px) {
+  :global(body):has([data-quote-bottom-bar]) .button {
+    bottom: 88px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .button::before {
     animation: none;

@@ -9,31 +9,16 @@
   padding-bottom: var(--space-24);
 }
 
-/* ── Context & Hero Banner ── */
-.heroBanner {
-  background: var(--color-dark);
-  color: var(--color-text-on-dark);
-  padding: var(--space-10) 0;
-  border-bottom: 2px solid var(--color-accent);
-}
-
-.heroContent {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.heroTitle {
-  font-family: var(--font-display);
-  font-size: var(--text-3xl);
-  color: var(--color-text-on-dark);
-  line-height: 1.2;
-}
-
-.heroSubtitle {
-  font-size: var(--text-base);
-  color: var(--color-text-on-dark-muted);
-  max-width: 65ch;
+/* The quote workspace is three columns wide — category rail, catalogue, quotation
+   panel — so the global 1280px container left the catalogue under 700px and squeezed
+   the product cards thin. This widens only this page; everywhere else keeps the
+   narrower measure that suits running text. */
+.quoteWorkspace {
+  width: 100%;
+  max-width: 1680px;
+  margin: 0 auto;
+  padding-left: var(--container-padding);
+  padding-right: var(--container-padding);
 }
 
 /* ── Device Context Bar ── */
@@ -125,11 +110,19 @@
 
 /* ── Main Layout ── */
 .mainContainer {
-  margin-top: var(--space-8);
+  margin-top: var(--space-6);
   display: grid;
-  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr) minmax(280px, 340px);
+  /* The rails are capped a little tighter than before so the catalogue keeps enough
+     width for three cards; both hold short text and did not need the extra room. */
+  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr) minmax(260px, 300px);
   gap: var(--space-6);
   align-items: start;
+}
+
+.quoteSetup {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-8);
 }
 
 @media (max-width: 1200px) {
@@ -141,6 +134,8 @@
     grid-column: 1 / -1;
     position: static;
     margin-top: var(--space-4);
+    max-height: none;
+    display: block;
   }
 }
 
@@ -153,6 +148,8 @@
   .quoteSummary {
     grid-column: 1 / -1;
     position: static;
+    max-height: none;
+    display: block;
   }
 }
 
@@ -174,10 +171,8 @@
   border-radius: var(--radius-lg);
   padding: var(--space-5);
   box-shadow: var(--shadow-sm);
-  position: sticky;
-  top: 90px;
-  max-height: calc(100vh - 110px);
-  overflow-y: auto;
+  position: static;
+  height: max-content;
 }
 
 .mobileSidebarToggle {
@@ -211,6 +206,63 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+/* Type-to-filter box above the category list. */
+.categorySearch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--space-3);
+}
+
+.categorySearchIcon {
+  position: absolute;
+  left: 10px;
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
+.categorySearch input {
+  width: 100%;
+  /* Room for the icon on the left and the clear button on the right. */
+  padding: 8px 30px 8px 32px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-warm);
+  color: var(--color-dark);
+  font-size: var(--text-sm);
+}
+
+.categorySearch input:focus {
+  outline: none;
+  border-color: var(--color-teal);
+  background: var(--color-white);
+}
+
+/* The native search clear affordance is inconsistent across browsers; this replaces it. */
+.categorySearch input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.categorySearchClear {
+  position: absolute;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.categorySearchClear:hover {
+  color: var(--color-dark);
+}
+
+.categoryEmpty {
+  padding: var(--space-2) 4px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
 }
 
 .categoryList {
@@ -353,17 +405,18 @@
   to { transform: rotate(360deg); }
 }
 
+/* Sits inside the suggestions panel, so it reads as an inset block rather than a
+   card of its own: warm surface, no shadow. */
 .budgetBar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
   flex-wrap: wrap;
-  padding: var(--space-4) var(--space-5);
-  background: var(--color-white);
-  border: 1px solid var(--color-border);
+  margin-bottom: var(--space-4);
+  padding: var(--space-4);
+  background: var(--color-surface-warm);
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
 }
 
 .budgetBar > div:first-child {
@@ -456,6 +509,46 @@
   text-align: center;
 }
 
+/* The opt-in shown before any build is generated. */
+.buildOptIn {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-warm);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.suggestButton {
+  flex-shrink: 0;
+  padding: 10px 20px;
+  border-radius: var(--radius-full);
+  background: var(--color-teal);
+  color: var(--color-white);
+  font-size: var(--text-sm);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.suggestButton:hover {
+  background: var(--color-dark-deep);
+}
+
+.hideSuggestionsButton {
+  margin-top: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.hideSuggestionsButton:hover {
+  color: var(--color-dark);
+}
+
 .buildGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -463,10 +556,31 @@
 }
 
 .buildCard {
+  /* Column layout so the select button sits on the card's bottom edge even when
+     builds list a different number of parts and the cards come out uneven. */
+  display: flex;
+  flex-direction: column;
   padding: var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface-warm);
+}
+
+.selectBuildButton {
+  width: 100%;
+  margin-top: var(--space-4);
+  padding: 11px 16px;
+  border-radius: var(--radius-full);
+  background: var(--color-teal);
+  color: var(--color-white);
+  font-size: var(--text-sm);
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.selectBuildButton:hover {
+  background: var(--color-dark-deep);
 }
 
 .buildCardTop {
@@ -501,6 +615,7 @@
 
 .buildParts {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 6px;
   margin-top: var(--space-4);
@@ -534,6 +649,9 @@
 .budgetSliderGroup {
   flex: 1 1 0;
   min-width: 0;
+  /* The thumb's centre never reaches the very edge of the track: it stops half a
+     thumb in. Ticks use the same inset so each one lines up with the thumb. */
+  --thumb-size: 16px;
 }
 
 .budgetInput {
@@ -560,9 +678,9 @@
 
 .budgetBreakpoints {
   position: relative;
-  width: calc(100% - 16px);
+  width: 100%;
   height: 1rem;
-  margin: 6px 8px 0;
+  margin: 6px 0 0;
   color: var(--color-text-muted);
   font-size: 0.65rem;
 }
@@ -570,22 +688,8 @@
 .budgetBreakpoints span {
   position: absolute;
   top: 0;
+  left: calc((var(--thumb-size) / 2) + (100% - var(--thumb-size)) * var(--tick));
   transform: translateX(-50%);
-  white-space: nowrap;
-}
-
-.budgetBreakpoints span:first-child {
-  transform: none;
-}
-
-.budgetBreakpoints span:last-child {
-  transform: translateX(-100%);
-}
-
-.clearBudgetButton {
-  color: var(--color-error);
-  font-size: var(--text-xs);
-  text-decoration: underline;
   white-space: nowrap;
 }
 
@@ -614,8 +718,13 @@
 /* ── Product Cards Grid ── */
 .productGrid {
   display: grid;
+  /* Three across on desktop. auto-fill was tried first but the catalogue sits between
+     the category rail and the quotation panel, leaving it under 700px wide — not enough
+     for a third 230px track, so it kept collapsing to two. An explicit count is what
+     actually holds three, and minmax(0, 1fr) lets them shrink to fit. */
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-4);
+  gap: var(--space-5);
+  align-items: stretch;
 }
 
 .pagination {
@@ -623,9 +732,32 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-4);
-  margin-top: var(--space-6);
+  margin: var(--space-6) 0;
   color: var(--color-text-secondary);
   font-size: var(--text-sm);
+}
+
+.pagination button {
+  min-width: 92px;
+  background: var(--color-white);
+  color: var(--color-dark);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+
+.pagination button:hover:not(:disabled) {
+  background: var(--color-teal);
+  border-color: var(--color-teal);
+  color: var(--color-white);
+}
+
+.pagination button:disabled {
+  background: var(--color-surface-warm);
+  color: var(--color-text-muted);
+  border-color: var(--color-border);
+  opacity: 1;
+  cursor: not-allowed;
 }
 
 .emptyState {
@@ -637,16 +769,26 @@
   color: var(--color-text-muted);
 }
 
-@media (max-width: 1050px) {
+/* Three cards need roughly 600px of catalogue; below that step down to two, and to
+   one on a phone (the 480px rule further down). */
+@media (max-width: 900px) {
   .productGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
   }
 }
 
-@media (max-width: 600px) {
-  .productGrid {
-    grid-template-columns: 1fr;
-  }
+.cardImage {
+  position: relative;
+  width: 100%;
+  height: 132px;
+  margin-bottom: var(--space-3);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  /* Photos are normalised onto a white canvas, so the slot matches them. */
+  background: var(--color-white);
+  border: 1px solid var(--color-border);
+  flex-shrink: 0;
 }
 
 .card {
@@ -656,6 +798,8 @@
   padding: var(--space-5);
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  min-height: 100%;
   position: relative;
   transition: all var(--duration-fast);
 }
@@ -725,6 +869,8 @@
   color: var(--color-dark);
   margin-bottom: var(--space-2);
   line-height: 1.3;
+  min-height: 2.6em;
+  overflow-wrap: anywhere;
 }
 
 .cardSpecs {
@@ -735,11 +881,31 @@
   flex-grow: 1;
 }
 
+/* Stacked, not label-beside-value: in a third-width card a label such as "Case
+   Supported Form Factors" wrapped onto three lines and left its value marooned at the
+   top right. On its own line the pair takes two tidy lines and rows line up. */
 .specRow {
   display: flex;
-  justify-content: space-between;
-  padding: 2px 0;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 0;
   border-bottom: 1px dotted var(--color-border);
+}
+
+.specRow:last-child {
+  border-bottom: none;
+}
+
+.specRow > span {
+  color: var(--color-text-muted);
+  font-size: 0.68rem;
+  letter-spacing: 0.02em;
+}
+
+.specRow > strong {
+  min-width: 0;
+  color: var(--color-dark);
+  overflow-wrap: anywhere;
 }
 
 .cardMeta {
@@ -762,6 +928,7 @@
 
 .priceBlock {
   margin-bottom: var(--space-4);
+  margin-top: auto;
 }
 
 .priceAmount {
@@ -865,6 +1032,43 @@
   box-shadow: var(--shadow-md);
   position: sticky;
   top: 90px;
+  /* Bound the panel to the viewport. Without a max-height a sticky element
+     taller than the screen keeps its lower half — the totals and the Get
+     Quote button — permanently below the fold, reachable only by scrolling
+     the whole page. The item list absorbs the overflow instead. */
+  max-height: calc(100vh - 90px - var(--space-4));
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Everything except the item list keeps its natural height, so the actions
+   stay visible no matter how many items are in the quotation. */
+.quoteSummary > *:not(.summaryScroll) {
+  flex-shrink: 0;
+}
+
+/* The scrollable middle: item list, totals, budget and note. The header and
+   the Get Official Quote button sit outside it and stay put. */
+.summaryScroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding-right: var(--space-2);
+}
+
+.summaryScroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.summaryScroll::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 3px;
+}
+
+.summaryScroll::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .summaryHeader {
@@ -896,34 +1100,120 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  max-height: 260px;
-  overflow-y: auto;
+  /* Grows to fit every row. The parent .summaryScroll is what scrolls, so a
+     long cart no longer squeezes this list down to a couple of rows. */
   margin-bottom: var(--space-4);
 }
 
 .summaryItem {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
+  flex-direction: column;
+  gap: var(--space-2);
   padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--color-border-light);
   font-size: var(--text-xs);
 }
 
-.summaryItemInfo {
-  flex: 1;
+.summaryItemTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-2);
 }
 
 .summaryItemName {
   font-weight: 600;
   color: var(--color-dark);
   line-height: 1.3;
+  /* min-width: 0 lets a long product name wrap instead of forcing the row
+     wider than the panel, which used to push the price past the right edge. */
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .summaryItemPrice {
   font-weight: 700;
   color: var(--color-dark);
-  margin-left: var(--space-2);
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.summaryItemBottom {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.summaryItemUnit {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: 0.68rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.summaryItemRemove {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+  font-size: 0.65rem;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+.summaryItemRemove:hover {
+  color: var(--color-error);
+}
+
+.qtyStepper {
+  display: inline-flex;
+  align-items: center;
+  /* flex-basis/width pinned to the content so the control can never be
+     stretched to the width of the row by the surrounding flex context. */
+  flex: 0 0 auto;
+  width: fit-content;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: #fff;
+}
+
+.qtyBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--color-dark);
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.qtyBtn:hover:not(:disabled) {
+  background: var(--color-surface-warm);
+  color: var(--color-accent);
+}
+
+.qtyBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.qtyValue {
+  flex: 0 0 auto;
+  width: 24px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.7rem;
+  color: var(--color-dark);
+  border-left: 1px solid var(--color-border);
+  border-right: 1px solid var(--color-border);
+  line-height: 20px;
 }
 
 .summaryTotals {
@@ -944,6 +1234,17 @@
   color: #087c81;
   background: rgba(15, 150, 156, 0.08);
   font-size: var(--text-xs);
+}
+
+.serviceNote {
+  margin-bottom: var(--space-4);
+  padding: var(--space-3);
+  border-left: 3px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-warm);
+  color: var(--color-text-muted);
+  font-size: 0.68rem;
+  line-height: 1.5;
 }
 
 .budgetStatusOver {
@@ -1043,6 +1344,27 @@
   padding: clamp(1.5rem, 4vw, 2.5rem);
   box-shadow: var(--shadow-xl);
   position: relative;
+  /* Keep the scrollbar inside the card and off the content. */
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.modalContent::-webkit-scrollbar {
+  width: 8px;
+}
+
+.modalContent::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 4px;
+}
+
+.modalContent::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-muted);
+}
+
+.modalContent::-webkit-scrollbar-track {
+  background: transparent;
+  margin: var(--space-3) 0;
 }
 
 .modalClose {
@@ -1182,6 +1504,12 @@
     flex: 1 1 100%;
   }
 
+  /* Twelve ticks overlap on a phone, so show every other one. The slider still
+     stops on every value; only the labels thin out. */
+  .budgetBreakpoints span:nth-child(even) {
+    display: none;
+  }
+
   .buildRecommendationHeader {
     flex-direction: column;
   }
@@ -1265,3 +1593,41 @@
 }
 
 
+
+/* ---------------------------------------------------------------------------
+   Checkout cost breakdown
+   The quotation sidebar shows a parts-only figure; this block is the only
+   place the customer is shown the grand total with service charges added.
+--------------------------------------------------------------------------- */
+
+.checkoutBreakdown {
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-warm);
+}
+
+.checkoutRow {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  padding: 2px 0;
+}
+
+.checkoutRow span:last-child {
+  font-weight: 600;
+  color: var(--color-dark);
+  white-space: nowrap;
+}
+
+.checkoutServiceNote {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+  font-size: 0.68rem;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}

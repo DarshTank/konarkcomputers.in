@@ -2,8 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import type { TaxSettings, CompanySettings, BuildConfig } from '@/lib/db/types';
-import { Settings, Save, CheckCircle2, Eye, EyeOff } from 'lucide-react';
-import { getAdminIdToken } from '@/lib/firebase/client';
+import { Save, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import styles from '../admin.module.css';
 import { PUBLIC_QUOTES_TEMPORARILY_DISABLED } from '@/lib/feature-flags';
 
@@ -64,13 +63,8 @@ export default function AdminSettingsPage() {
     setSavedSuccess(false);
 
     try {
+      // The admin session cookie authenticates the request.
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      try {
-        const idToken = await getAdminIdToken();
-        if (idToken) {
-          headers['Authorization'] = 'Bearer ' + idToken;
-        }
-      } catch {}
 
       const [resSettings, resQuote] = await Promise.all([
         fetch('/api/admin/settings', {

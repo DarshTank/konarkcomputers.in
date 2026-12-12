@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import type { AdminAuditEntry } from '@/lib/db/types';
-import { History, RefreshCw, Search } from 'lucide-react';
+import { RefreshCw, Search } from 'lucide-react';
 import styles from '../admin.module.css';
 import Pagination from '../components/Pagination';
 

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0; // Live dynamic fetch on demand
+// Cached for 6 hours: every uncached call would hit Google, which visitors could abuse.
+export const revalidate = 21600;
 
 export async function GET() {
   const apiKey = process.env.GOOGLE_PLACES_API_KEY;
@@ -11,7 +11,7 @@ export async function GET() {
   if (apiKey) {
     try {
       const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=name,rating,user_ratings_total,reviews&reviews_sort=newest&key=${apiKey}`;
-      const res = await fetch(url, { cache: "no-store" });
+      const res = await fetch(url, { next: { revalidate: 21600 } });
       const data = await res.json();
 
       if (data.result && data.result.reviews) {
@@ -43,7 +43,7 @@ export async function GET() {
         "User-Agent":
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
       },
-      cache: "no-store",
+      next: { revalidate: 21600 },
     });
     const html = await res.text();
 

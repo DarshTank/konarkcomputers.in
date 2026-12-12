@@ -149,6 +149,7 @@ export function ContactForm() {
               type="text"
               name="name"
               id="name"
+              maxLength={100}
               value={formData.name}
               onChange={handleChange}
               className={styles.input}
@@ -166,6 +167,7 @@ export function ContactForm() {
               type="email"
               name="email"
               id="email"
+              maxLength={200}
               value={formData.email}
               onChange={handleChange}
               className={styles.input}
@@ -183,6 +185,7 @@ export function ContactForm() {
               type="text"
               name="subject"
               id="subject"
+              maxLength={200}
               value={formData.subject}
               onChange={handleChange}
               className={styles.input}
@@ -198,6 +201,7 @@ export function ContactForm() {
             <textarea
               name="message"
               id="message"
+              maxLength={5000}
               value={formData.message}
               onChange={handleChange}
               className={styles.textarea}

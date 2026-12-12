@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useQuote } from '@/contexts/QuoteContext';
-import { Layers, Filter, ChevronDown } from 'lucide-react';
+import { Layers, Filter, ChevronDown, Search, X } from 'lucide-react';
 import styles from '../page.module.css';
 
 interface QuoteSidebarProps {
@@ -24,6 +24,24 @@ export function QuoteSidebar({
 }: QuoteSidebarProps) {
   const { categories, attributes, showIncompatible, setShowIncompatible } = useQuote();
   const [isMobileExpanded, setIsMobileExpanded] = useState(false);
+  const [categoryQuery, setCategoryQuery] = useState('');
+
+  // Only categories that actually hold products are offered. A category with no
+  // stock (e.g. a grouping-only parent) would otherwise render as a filter that
+  // always returns an empty product list.
+  const stockedCategories = useMemo(
+    () => categories.filter((cat) => (cat.productCount ?? 0) > 0),
+    [categories]
+  );
+
+  // The list runs to two dozen entries and scrolls, so "Monitor" or "SSD" is faster
+  // typed than hunted for. Matching is loose on purpose: someone typing "gpu" should
+  // still land on "Graphics Card (GPU)".
+  const visibleCategories = useMemo(() => {
+    const needle = categoryQuery.trim().toLowerCase();
+    if (!needle) return stockedCategories;
+    return stockedCategories.filter((cat) => cat.name.toLowerCase().includes(needle));
+  }, [stockedCategories, categoryQuery]);
 
   // Attributes for currently selected category that are filterable
   const categoryAttributes = attributes.filter(
@@ -87,15 +105,42 @@ export function QuoteSidebar({
             <span>Hardware Categories</span>
             <Layers size={14} />
           </div>
+          <div className={styles.categorySearch}>
+            <Search size={14} className={styles.categorySearchIcon} aria-hidden="true" />
+            <input
+              type="search"
+              value={categoryQuery}
+              onChange={(e) => setCategoryQuery(e.target.value)}
+              placeholder="Search categories..."
+              aria-label="Search hardware categories"
+            />
+            {categoryQuery && (
+              <button
+                type="button"
+                className={styles.categorySearchClear}
+                onClick={() => setCategoryQuery('')}
+                aria-label="Clear category search"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
           <div className={styles.categoryList}>
-            <button
-              type="button"
-              className={`${styles.categoryBtn} ${selectedCategoryId === 'all' ? styles.categoryBtnActive : ''}`}
-              onClick={() => handleCategoryClick('all')}
-            >
-              <span>All Categories</span>
-            </button>
-            {categories.map((cat) => (
+            {/* "All Categories" is a reset, not a match, so searching hides it. */}
+            {!categoryQuery.trim() && (
+              <button
+                type="button"
+                className={`${styles.categoryBtn} ${selectedCategoryId === 'all' ? styles.categoryBtnActive : ''}`}
+                onClick={() => handleCategoryClick('all')}
+              >
+                <span>All Categories</span>
+              </button>
+            )}
+            {visibleCategories.length === 0 && (
+              <p className={styles.categoryEmpty}>No category matches “{categoryQuery.trim()}”.</p>
+            )}
+            {visibleCategories.map((cat) => (
               <button
                 key={cat.id}
                 type="button"

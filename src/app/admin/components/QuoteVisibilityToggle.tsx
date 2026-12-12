@@ -3,9 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { getClientAuth, getAdminIdToken } from '@/lib/firebase/client';
 import {
-  FileSpreadsheet,
   Globe,
   Loader2,
   ExternalLink,
@@ -90,14 +88,8 @@ export function QuoteVisibilityToggle({ initialEnabled }: QuoteVisibilityToggleP
     broadcastChange(nextState);
 
     try {
-      // Collect auth headers if Firebase admin user is signed in
+      // The admin session cookie authenticates the request.
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      try {
-        const idToken = await getAdminIdToken();
-        if (idToken) {
-          headers['Authorization'] = `Bearer ${idToken}`;
-        }
-      } catch {}
 
       const res = await fetch('/api/admin/settings/quote', {
         method: 'POST',

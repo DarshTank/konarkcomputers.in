@@ -3,18 +3,20 @@
 import React from 'react';
 import { useQuote } from '@/contexts/QuoteContext';
 import { formatPaise } from '@/lib/pricing/calculator';
-import { FileText, Trash2, ArrowRight, ShoppingCart } from 'lucide-react';
+import { Trash2, ArrowRight, ShoppingCart, Minus, Plus } from 'lucide-react';
 import styles from '../page.module.css';
 
 export function QuoteSummary({ onOpenForm }: { onOpenForm: () => void }) {
   const {
     cart,
     removeFromQuote,
+    updateQty,
     totals,
     clearQuote,
     customerStateCode,
     budgetPaise,
     overBudget,
+    appliedServices,
   } = useQuote();
 
   const isSameState = customerStateCode === 24;
@@ -48,25 +50,47 @@ export function QuoteSummary({ onOpenForm }: { onOpenForm: () => void }) {
           </button>
         </div>
 
+        {/* Everything between the header and the CTA scrolls as one region, so
+            the item list keeps its natural height instead of being squeezed to
+            a sliver by the totals, budget box and note below it. */}
+        <div className={styles.summaryScroll}>
         <div className={styles.summaryItemList}>
           {cart.map((item) => {
             const lineTotal = item.product.pricing.pricePaise * item.qty;
             return (
               <div key={item.product.id} className={styles.summaryItem}>
-                <div className={styles.summaryItemInfo}>
-                  <div className={styles.summaryItemName}>
-                    {item.qty}x {item.product.name}
-                  </div>
-                  <div style={{ color: 'var(--color-text-muted)', fontSize: '0.68rem' }}>
-                    {formatPaise(item.product.pricing.pricePaise)} each
-                  </div>
+                <div className={styles.summaryItemTop}>
+                  <span className={styles.summaryItemName}>{item.product.name}</span>
+                  <span className={styles.summaryItemPrice}>{formatPaise(lineTotal)}</span>
                 </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div className={styles.summaryItemPrice}>{formatPaise(lineTotal)}</div>
+                <div className={styles.summaryItemBottom}>
+                  <div className={styles.qtyStepper}>
+                    <button
+                      type="button"
+                      className={styles.qtyBtn}
+                      onClick={() => updateQty(item.product.id, item.qty - 1)}
+                      aria-label={`Decrease quantity of ${item.product.name}`}
+                    >
+                      <Minus size={12} aria-hidden="true" />
+                    </button>
+                    <span className={styles.qtyValue} aria-live="polite">{item.qty}</span>
+                    <button
+                      type="button"
+                      className={styles.qtyBtn}
+                      onClick={() => updateQty(item.product.id, item.qty + 1)}
+                      disabled={item.qty >= 100}
+                      aria-label={`Increase quantity of ${item.product.name}`}
+                    >
+                      <Plus size={12} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <span className={styles.summaryItemUnit}>
+                    {formatPaise(item.product.pricing.pricePaise)} each
+                  </span>
                   <button
                     type="button"
+                    className={styles.summaryItemRemove}
                     onClick={() => removeFromQuote(item.product.id)}
-                    style={{ color: 'var(--color-text-muted)', fontSize: '0.65rem', textDecoration: 'underline' }}
                   >
                     Remove
                   </button>
@@ -124,6 +148,16 @@ export function QuoteSummary({ onOpenForm }: { onOpenForm: () => void }) {
           </div>
         )}
 
+        {appliedServices.length > 0 && (
+          <p className={styles.serviceNote}>
+            This is the parts total{budgetPaise !== undefined ? ', and the budget check above covers parts only' : ''}.
+            Fitting, assembly and installation are charged separately — you will see the
+            service charges and the final grand total at checkout.
+          </p>
+        )}
+
+        </div>
+
         <button type="button" className={styles.getQuoteBtn} onClick={onOpenForm}>
           <span>Get Official Quote</span>
           <ArrowRight size={16} />
@@ -131,7 +165,7 @@ export function QuoteSummary({ onOpenForm }: { onOpenForm: () => void }) {
       </aside>
 
       {/* Mobile Sticky Bar */}
-      <div className={styles.mobileBottomBar}>
+      <div className={styles.mobileBottomBar} data-quote-bottom-bar>
         <div>
           <div style={{ fontSize: 'var(--text-xs)', opacity: 0.8 }}>
             {cart.reduce((sum, i) => sum + i.qty, 0)} items in quote

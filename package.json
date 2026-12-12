@@ -7,32 +7,33 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "vitest run",
-    "pcdata:validate": "tsx scripts/pc-data/validate.ts",
-    "pcdata:wipe": "tsx scripts/pc-data/wipe.ts",
-    "pcdata:seed": "tsx scripts/pc-data/seed.ts",
-    "pcdata:reseed": "tsx scripts/pc-data/seed.ts"
+    "db:migrate": "tsx scripts/db/migrate.ts",
+    "db:status": "tsx scripts/db/migrate.ts --status"
   },
   "dependencies": {
-    "@vercel/blob": "^2.8.2",
-    "firebase": "^13.2.0",
-    "firebase-admin": "^13.10.0",
-    "framer-motion": "^11.15.0",
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/s3-request-presigner": "^3.1189.0",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.109.0",
     "lucide-react": "^0.468.0",
     "next": "^15.1.7",
     "pdf-lib": "^1.17.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "ws": "^8.23.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@types/ws": "^8.18.2",
     "eslint": "^9.0.0",
     "eslint-config-next": "^15.1.7",
+    "firebase-admin": "^13.10.0",
+    "pg": "^8.23.1",
     "tsx": "^4.23.15",
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.12"
+    "typescript": "^5.0.0"
   }
 }

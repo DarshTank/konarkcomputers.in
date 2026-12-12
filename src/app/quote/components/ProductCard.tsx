@@ -1,17 +1,25 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import Image from 'next/image';
 import { useQuote } from '@/contexts/QuoteContext';
 import type { Product } from '@/lib/db/types';
 import { formatPaise } from '@/lib/pricing/calculator';
-import { CheckCircle2, AlertTriangle, HelpCircle, Plus, Minus, Check } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, HelpCircle, Plus, Minus } from 'lucide-react';
 import styles from '../page.module.css';
+import { buildDisplaySpecs } from './spec-display';
+import { resolveCategoryImage } from '@/lib/catalog/category-images';
+
 
 export function ProductCard({ product }: { product: Product }) {
-  const { cart, addToQuote, updateQty, removeFromQuote, getCompatibility, taxSettings } = useQuote();
+  const { cart, addToQuote, updateQty, removeFromQuote, getCompatibility, taxSettings, categories } =
+    useQuote();
 
   const [overrideIncompat, setOverrideIncompat] = useState(false);
+
+  // Blank and empty-array specs were taking up one of the few rows a card has and
+  // rendering as nothing, so they are dropped before the slice rather than after.
+  const displaySpecs = useMemo(() => buildDisplaySpecs(product.specs), [product.specs]);
 
   const cartItem = cart.find((i) => i.product.id === product.id);
   const qtyInCart = cartItem?.qty || 0;
@@ -54,6 +62,12 @@ export function ProductCard({ product }: { product: Product }) {
   // Feature Flag for Product Images
   const enableImages = process.env.NEXT_PUBLIC_ENABLE_PRODUCT_IMAGES === 'true';
   const primaryImage = product.images?.find((img) => img.isPrimary) || product.images?.[0];
+
+  // A real photo of this product wins when uploads are enabled; otherwise every
+  // product falls back to its category image (admin-set, else the bundled one).
+  const category = categories.find((c) => c.id === product.categoryId);
+  const categoryImage = resolveCategoryImage(category, product.categoryId);
+  const showProductPhoto = enableImages && Boolean(primaryImage);
 
   const handleAdd = () => {
     addToQuote(product, 1);
@@ -117,35 +131,49 @@ export function ProductCard({ product }: { product: Product }) {
         </div>
       )}
 
-      {/* Image slot behind feature flag */}
-      {enableImages && primaryImage && (
-        <div style={{ position: 'relative', width: '100%', height: 140, marginBottom: '8px' }}>
+      {/* Product photo when available, else the category illustration. */}
+      {showProductPhoto ? (
+        <div className={styles.cardImage}>
           <Image
-            src={primaryImage.url}
-            alt={primaryImage.alt || product.name}
+            src={primaryImage!.url}
+            alt={primaryImage!.alt || product.name}
             fill
             sizes="(max-width: 768px) 100vw, 300px"
             style={{ objectFit: 'contain' }}
           />
         </div>
+      ) : (
+        categoryImage && (
+          <div className={styles.cardImage}>
+            <Image
+              src={categoryImage.url}
+              // Decorative by default: the product name is already the card
+              // heading, and the picture shows the category rather than this
+              // specific product.
+              alt={categoryImage.alt}
+              aria-hidden={categoryImage.alt ? undefined : true}
+              fill
+              sizes="(max-width: 768px) 100vw, 300px"
+              unoptimized={categoryImage.unoptimized}
+              style={{ objectFit: 'contain' }}
+            />
+          </div>
+        )
       )}
 
       <h3 className={styles.cardTitle}>{product.name}</h3>
 
       <div className={styles.cardMeta}>
         <span className={styles.conditionBadge}>{product.condition}</span>
-        <span style={{ color: 'var(--color-text-muted)' }}>Warranty: {product.warrantyMonths}m</span>
       </div>
 
       <div className={styles.cardSpecs}>
-        {Object.entries(product.specs)
-          .slice(0, 4)
-          .map(([k, v]) => (
-            <div key={k} className={styles.specRow}>
-              <span style={{ textTransform: 'capitalize' }}>{k.replace(/([A-Z])/g, ' $1')}:</span>
-              <strong>{String(v)}</strong>
-            </div>
-          ))}
+        {displaySpecs.map(({ key, label, value }) => (
+          <div key={key} className={styles.specRow}>
+            <span>{label}:</span>
+            <strong>{value}</strong>
+          </div>
+        ))}
       </div>
 
       <div className={styles.priceBlock}>

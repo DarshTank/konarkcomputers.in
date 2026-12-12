@@ -17,16 +17,18 @@ import {
 import { BUSINESS } from "@/lib/business";
 import { YEARS_OF_EXPERIENCE } from "@/lib/constants";
 import styles from "./page.module.css";
+import { OG_IMAGES } from "@/lib/seo";
 
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
-  title: "Laptop Repair, Virus Removal & Networking in Rajkot",
+  title: "Computer & Laptop Repair Services in Rajkot",
   description: `Computer repair, laptop servicing, virus removal & networking in Rajkot by Konark Computers. Over ${YEARS_OF_EXPERIENCE} yrs expertise. Call ${BUSINESS.phoneDisplay}.`,
   alternates: {
     canonical: "/services",
   },
   openGraph: {
-    title: "Laptop Repair, Virus Removal & Networking in Rajkot",
+    images: OG_IMAGES,
+    title: "Computer & Laptop Repair Services in Rajkot",
     description: `Computer repair, laptop servicing, virus removal & networking in Rajkot by Konark Computers. Over ${YEARS_OF_EXPERIENCE} yrs expertise. Call ${BUSINESS.phoneDisplay}.`,
     url: "/services",
   },

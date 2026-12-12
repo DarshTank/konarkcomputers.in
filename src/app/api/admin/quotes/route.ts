@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAdminRequest } from '@/lib/firebase/auth';
+import { verifyAdminRequest, unauthorizedResponse } from '@/lib/auth/admin';
 import type { Quote } from '@/lib/db/types';
 import { listQuotes, updateQuote } from '@/lib/db/quotes';
 
 export async function GET(request: NextRequest) {
   try {
-    await verifyAdminRequest(request);
+    const user = await verifyAdminRequest(request);
+    if (!user) return unauthorizedResponse();
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status');
 
@@ -24,6 +25,7 @@ export async function GET(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   try {
     const user = await verifyAdminRequest(request);
+    if (!user) return unauthorizedResponse();
     const body = await request.json();
     const { id, status, internalNotes } = body;
 

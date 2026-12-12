@@ -1,33 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidateTag } from 'next/cache';
-import { getAdminDb } from '@/lib/firebase/admin';
-import { verifyAdminRequest } from '@/lib/firebase/auth';
+import { listDocs, mergeDoc, putDoc } from '@/lib/db/store';
+import { readFailureResponse, writeFailureResponse } from '@/lib/db/responses';
+import { verifyAdminRequest, unauthorizedResponse } from '@/lib/auth/admin';
 import type { ServiceItem } from '@/lib/db/types';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const user = await verifyAdminRequest(request);
+  if (!user) return unauthorizedResponse();
   try {
-    let services: ServiceItem[] = [];
-    try {
-      const db = getAdminDb();
-      if (db) {
-        const snap = await db.collection('services').get();
-        services = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
-      }
-    } catch (error) {
-      console.warn('Could not read services from Firestore:', error);
-    }
-
-    return NextResponse.json({ services });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ services: await listDocs<ServiceItem>('services') });
+  } catch (error) {
+    return readFailureResponse('services', error);
   }
 }
 
 export async function POST(request: NextRequest) {
+  const user = await verifyAdminRequest(request);
+  if (!user) return unauthorizedResponse();
   try {
-    const user = await verifyAdminRequest(request);
     const body = await request.json();
-
     const newId = body.id || `srv-${Date.now()}`;
     const nowSec = Math.floor(Date.now() / 1000);
 
@@ -44,16 +36,11 @@ export async function POST(request: NextRequest) {
     };
 
     try {
-      const db = getAdminDb();
-      if (db) {
-        await db.collection('services').doc(newId).set(srvDoc);
-      }
-    } catch {}
-
-    try {
-      revalidateTag('catalog');
-    } catch {}
-
+      await putDoc('services', newId, srvDoc as unknown as Record<string, unknown>);
+    } catch (error) {
+      return writeFailureResponse('the service', error);
+    }
+    try { revalidateTag('catalog'); } catch {}
     return NextResponse.json({ success: true, service: srvDoc });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -61,24 +48,18 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const user = await verifyAdminRequest(request);
+  if (!user) return unauthorizedResponse();
   try {
-    const user = await verifyAdminRequest(request);
-    const body = await request.json();
-    const { id, ...rest } = body;
-
+    const { id, ...rest } = await request.json();
     if (!id) return NextResponse.json({ error: 'ID required' }, { status: 400 });
 
     try {
-      const db = getAdminDb();
-      if (db) {
-        await db.collection('services').doc(id).set(rest, { merge: true });
-      }
-    } catch {}
-
-    try {
-      revalidateTag('catalog');
-    } catch {}
-
+      await mergeDoc('services', id, rest);
+    } catch (error) {
+      return writeFailureResponse('the service', error);
+    }
+    try { revalidateTag('catalog'); } catch {}
     return NextResponse.json({ success: true });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });

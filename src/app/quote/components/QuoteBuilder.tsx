@@ -1,37 +1,47 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef, type CSSProperties } from 'react';
 import { useQuote } from '@/contexts/QuoteContext';
 import type { Product } from '@/lib/db/types';
 import { QuoteSidebar } from './QuoteSidebar';
 import { ProductCard } from './ProductCard';
 import { QuoteSummary } from './QuoteSummary';
 import { QuoteSubmissionModal } from './QuoteSubmissionModal';
+import { ReportIssue } from './ReportIssue';
 import { Search, ArrowUpDown, RefreshCw } from 'lucide-react';
+import { PageHero } from '@/components/PageHero/PageHero';
 import { formatPaise } from '@/lib/pricing/calculator';
 import styles from '../page.module.css';
+import { PRODUCTS_PER_PAGE } from '../constants';
 
-type BuildPart = {
-  id: string;
-  name: string;
-  categoryId: string;
-  brandName?: string;
-  pricing: Product['pricing'];
-  condition: Product['condition'];
-  warrantyMonths: number;
-};
+/** Nine fills the three-column catalogue grid exactly, leaving no ragged last row. */
+
 
 type RecommendedBuild = {
   id: string;
   profileId: string;
-  parts: BuildPart[];
+  /** Full products, so a selected build can go straight into the quote cart. */
+  parts: Product[];
   totals: { grandTotalPaise: number };
   budgetUsePct: number;
   isStretch: boolean;
 };
 
-export function QuoteBuilder({ products: initialProducts }: { products: Product[] }) {
+export function QuoteBuilder({
+  products: initialProducts,
+  initialTotal = 0,
+  initialCategoryId = 'all',
+}: {
+  products: Product[];
+  initialTotal?: number;
+  initialPageSize?: number;
+  /** Category the server rendered the first page for (from ?category=). */
+  initialCategoryId?: string;
+}) {
   const {
+    cart,
+    addToQuote,
+    clearQuote,
     showIncompatible,
     getCompatibility,
     budgetPaise,
@@ -40,34 +50,75 @@ export function QuoteBuilder({ products: initialProducts }: { products: Product[
   } = useQuote();
 
   const [products, setProducts] = useState<Product[]>(initialProducts);
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>(initialCategoryId);
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [inStockOnly, setInStockOnly] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<'price_asc' | 'price_desc' | 'name'>('price_asc');
   const [specFilters, setSpecFilters] = useState<Record<string, string[]>>({});
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [page, setPage] = useState(1);
-  const [totalProducts, setTotalProducts] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
-  const [productsLoading, setProductsLoading] = useState(true);
+  const [totalProducts, setTotalProducts] = useState(initialTotal);
+  const [totalPages, setTotalPages] = useState(
+    Math.max(1, Math.ceil(initialTotal / PRODUCTS_PER_PAGE))
+  );
+  // Nothing to wait for when the server already sent the first page.
+  const [productsLoading, setProductsLoading] = useState(initialProducts.length === 0);
   const [productsError, setProductsError] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
+  /** True until the effect has decided whether it can reuse the server's page. */
+  const hasServerPage = useRef(initialProducts.length > 0);
   const [platform, setPlatform] = useState<'intel' | 'ryzen'>('intel');
   const [recommendedBuilds, setRecommendedBuilds] = useState<RecommendedBuild[]>([]);
   const [buildLoading, setBuildLoading] = useState(false);
   const [buildError, setBuildError] = useState<string | null>(null);
-  const budgetOptions = Array.from({ length: 10 }, (_, index) => (index + 1) * 15000);
+  // Suggestions are opt-in. Someone who came to browse parts should not have a whole
+  // PC generated at them just because they nudged the budget slider.
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const budgetMinRupees = 40000;
+  const budgetMaxRupees = 150000;
+  // The step has to divide the range exactly, or the top of the range sits off the
+  // step grid and the slider can never reach it. 15,000 stopped at 1,45,000 while the
+  // label promised 1,50,000; 10,000 lands on the maximum.
+  const budgetStepRupees = 10000;
+  const budgetOptions = Array.from(
+    { length: Math.round((budgetMaxRupees - budgetMinRupees) / budgetStepRupees) + 1 },
+    (_, index) => budgetMinRupees + index * budgetStepRupees
+  );
   const selectedBudgetRupees = budgetPaise === undefined
     ? budgetOptions[0]
-    : Math.min(150000, Math.max(15000, Math.round(budgetPaise / 1500000) * 15000));
+    : Math.min(
+        budgetMaxRupees,
+        Math.max(
+          budgetMinRupees,
+          budgetMinRupees +
+            Math.round((budgetPaise / 100 - budgetMinRupees) / budgetStepRupees) * budgetStepRupees
+        )
+      );
 
   useEffect(() => {
+    const normalizedBudgetPaise = selectedBudgetRupees * 100;
+    if (budgetPaise !== undefined && budgetPaise !== normalizedBudgetPaise) {
+      setBudgetPaise(normalizedBudgetPaise);
+    }
+  }, [budgetPaise, selectedBudgetRupees, setBudgetPaise]);
+
+  useEffect(() => {
+    // The server rendered page 1 of the starting category. Refetching it on
+    // mount would throw that away and leave the grid empty until it returned.
+    if (hasServerPage.current) {
+      hasServerPage.current = false;
+      if (page === 1 && selectedCategoryId === initialCategoryId && !inStockOnly && refreshToken === 0) {
+        refreshProducts(initialProducts);
+        return;
+      }
+    }
+
     let cancelled = false;
     setProductsLoading(true);
     setProductsError(null);
     const query = new URLSearchParams({
       page: String(page),
-      pageSize: '24',
+      pageSize: String(PRODUCTS_PER_PAGE),
       category: selectedCategoryId,
       stock: inStockOnly ? 'in_stock' : 'all',
     });
@@ -101,14 +152,14 @@ export function QuoteBuilder({ products: initialProducts }: { products: Product[
     return () => {
       cancelled = true;
     };
-  }, [page, selectedCategoryId, inStockOnly, refreshToken, refreshProducts]);
+  }, [page, selectedCategoryId, initialCategoryId, inStockOnly, refreshToken, refreshProducts]);
 
   useEffect(() => {
     setPage(1);
   }, [selectedCategoryId, inStockOnly]);
 
   useEffect(() => {
-    if (budgetPaise === undefined) {
+    if (!showSuggestions || budgetPaise === undefined) {
       setRecommendedBuilds([]);
       setBuildError(null);
       return;
@@ -149,7 +200,7 @@ export function QuoteBuilder({ products: initialProducts }: { products: Product[
       });
 
     return () => controller.abort();
-  }, [budgetPaise, platform]);
+  }, [budgetPaise, platform, showSuggestions]);
 
   // Live real-time response if quote page is disabled while active
   useEffect(() => {
@@ -182,6 +233,23 @@ export function QuoteBuilder({ products: initialProducts }: { products: Product[
         : [...existing, value];
       return { ...prev, [key]: next };
     });
+  };
+
+  /**
+   * Puts a suggested build into the quote cart and opens the same details form a
+   * hand-picked selection uses, so both routes produce one quote and one emailed PDF.
+   */
+  const handleSelectBuild = (build: RecommendedBuild) => {
+    // A complete PC replaces the cart rather than piling on top of it, but the
+    // customer's own picks are theirs to lose, so never discard them silently.
+    if (cart.length > 0 && !window.confirm(
+      'This replaces the parts already in your quote with the suggested PC. Continue?'
+    )) {
+      return;
+    }
+    clearQuote();
+    build.parts.forEach((part) => addToQuote(part, 1));
+    setIsModalOpen(true);
   };
 
   // Filter & Sort Products
@@ -269,24 +337,170 @@ export function QuoteBuilder({ products: initialProducts }: { products: Product[
 
   return (
     <div className={styles.quotePage}>
-      {/* Hero Banner */}
-      <section className={styles.heroBanner}>
-        <div className="container">
-          <div className={styles.heroContent}>
-            <span style={{ fontSize: 'var(--text-xs)', textTransform: 'uppercase', letterSpacing: '0.15em', color: 'var(--color-accent)', fontWeight: 700 }}>
-              Konark Smart Quotation Builder
-            </span>
-            <h1 className={styles.heroTitle}>Build Your Custom Computer Hardware Quote</h1>
-            <p className={styles.heroSubtitle}>
-              Select genuine computer &amp; laptop components. Our smart compatibility filter automatically verifies pin count, wattage, generation, and form factors to eliminate mismatched parts.
-            </p>
-
-          </div>
-        </div>
-      </section>
+      <PageHero
+        title="Build Your Custom Computer Hardware Quote"
+        breadcrumb={[
+          { label: 'Home', href: '/' },
+          { label: 'Quotation' },
+        ]}
+      >
+        <ReportIssue />
+      </PageHero>
 
       {/* Main 3-Column Workspace */}
-      <div className="container">
+      <div className={styles.quoteWorkspace}>
+        <div className={styles.quoteSetup}>
+            <section className={styles.buildRecommendations} aria-labelledby="build-recommendations-title">
+              <div className={styles.buildRecommendationHeader}>
+                <div>
+                  <span className={styles.sectionEyebrow}>Complete PC suggestions</span>
+                  <h2 id="build-recommendations-title">Build around your processor</h2>
+                  <p>
+                    {showSuggestions
+                      ? 'Every suggestion includes the required parts and stays within the selected budget range.'
+                      : 'Want a ready-made PC? We can put together complete, compatible builds for your budget. Or just search the catalogue below and pick parts yourself.'}
+                  </p>
+                </div>
+                {showSuggestions && (
+                  <div className={styles.platformToggle} role="group" aria-label="Processor family">
+                    <button
+                      type="button"
+                      className={platform === 'intel' ? styles.platformActive : ''}
+                      onClick={() => setPlatform('intel')}
+                    >
+                      Intel
+                    </button>
+                    <button
+                      type="button"
+                      className={platform === 'ryzen' ? styles.platformActive : ''}
+                      onClick={() => setPlatform('ryzen')}
+                    >
+                      Ryzen
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {!showSuggestions ? (
+                <div className={styles.buildOptIn}>
+                  <button
+                    type="button"
+                    className={styles.suggestButton}
+                    onClick={() => {
+                      setShowSuggestions(true);
+                      // The slider already shows the minimum, so commit that rather than
+                      // asking for a budget the customer thinks they have already given.
+                      if (budgetPaise === undefined) setBudgetPaise(budgetMinRupees * 100);
+                    }}
+                  >
+                    Suggest complete PCs
+                  </button>
+                  <span>Prefer to choose your own parts? Carry on to the catalogue below.</span>
+                </div>
+              ) : (
+                <>
+                  {/* The budget only means anything once suggestions are on, so the slider
+                      lives here rather than above the whole page. */}
+                  <div className={styles.budgetBar}>
+                    <div>
+                      <strong>Set a build budget</strong>
+                      <span>
+                        {budgetPaise === undefined
+                          ? 'Choose a target from ₹40,000 to ₹1,50,000.'
+                          : `Keep your estimate within ${formatPaise(selectedBudgetRupees * 100)}.`}
+                      </span>
+                    </div>
+                    <div className={styles.budgetControls}>
+                      <div className={styles.budgetSliderGroup}>
+                        <label htmlFor="quote-budget" className={styles.srOnly}>Budget in rupees</label>
+                        <input
+                          id="quote-budget"
+                          type="range"
+                          min={budgetMinRupees}
+                          max={budgetMaxRupees}
+                          step={budgetStepRupees}
+                          value={selectedBudgetRupees}
+                          onChange={(event) => setBudgetPaise(Number(event.target.value) * 100)}
+                          className={styles.budgetInput}
+                        />
+                        <div className={styles.budgetBreakpoints} aria-hidden="true">
+                          {budgetOptions.map((amount) => (
+                            <span
+                              key={amount}
+                              // Positioned by value, not by array index, so a tick sits under
+                              // the thumb when the slider is on that amount. The CSS insets each
+                              // tick by half the thumb so the ends line up with the thumb's stops.
+                              style={{
+                                '--tick': `${(amount - budgetMinRupees) / (budgetMaxRupees - budgetMinRupees)}`,
+                              } as CSSProperties}
+                            >
+                              {amount / 1000}k
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <output className={styles.budgetOutput} htmlFor="quote-budget">
+                        {formatPaise(selectedBudgetRupees * 100)}
+                      </output>
+                    </div>
+                  </div>
+
+                  {budgetPaise === undefined ? (
+                    <p className={styles.buildMessage}>Set a budget above to see complete Intel or Ryzen PC builds.</p>
+                  ) : buildLoading ? (
+                    <p className={styles.buildMessage}>Finding compatible {platform === 'intel' ? 'Intel' : 'Ryzen'} builds...</p>
+                  ) : buildError ? (
+                    <p className={styles.buildMessage}>{buildError}</p>
+                  ) : (
+                    <div className={styles.buildGrid}>
+                      {recommendedBuilds.map((build) => (
+                        <article key={build.id} className={styles.buildCard}>
+                          <div className={styles.buildCardTop}>
+                            <div>
+                              <span className={styles.buildProfile}>{build.profileId}</span>
+                              <h3>{platform === 'intel' ? 'Intel' : 'Ryzen'} complete PC</h3>
+                            </div>
+                            <strong>{formatPaise(build.totals.grandTotalPaise)}</strong>
+                          </div>
+                          <p className={styles.buildRange}>
+                            {build.isStretch ? 'Stretch option' : 'Within target'} · {Math.round(build.budgetUsePct)}% of budget
+                          </p>
+                          <ul className={styles.buildParts}>
+                            {build.parts.map((part) => (
+                              <li key={part.id}>
+                                <span>{part.name}</span>
+                                <strong>{formatPaise(part.pricing.pricePaise)}</strong>
+                              </li>
+                            ))}
+                          </ul>
+                          <button
+                            type="button"
+                            className={styles.selectBuildButton}
+                            onClick={() => handleSelectBuild(build)}
+                          >
+                            Select this PC &amp; get quotation
+                          </button>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className={styles.hideSuggestionsButton}
+                    onClick={() => {
+                      setShowSuggestions(false);
+                      setBudgetPaise(undefined);
+                    }}
+                  >
+                    Hide suggestions and browse parts instead
+                  </button>
+                </>
+              )}
+            </section>
+
+        </div>
+
         <div className={styles.mainContainer}>
           {/* Left Sidebar */}
           <QuoteSidebar
@@ -348,113 +562,6 @@ export function QuoteBuilder({ products: initialProducts }: { products: Product[
                 </button>
               </div>
             </div>
-
-            <div className={styles.budgetBar}>
-              <div>
-                <strong>Set a build budget</strong>
-                <span>
-                  {budgetPaise === undefined
-                    ? 'Choose a target from ₹15,000 to ₹1,50,000.'
-                    : `Keep your estimate within ${formatPaise(budgetPaise)}.`}
-                </span>
-              </div>
-              <div className={styles.budgetControls}>
-                <div className={styles.budgetSliderGroup}>
-                  <label htmlFor="quote-budget" className={styles.srOnly}>Budget in rupees</label>
-                  <input
-                    id="quote-budget"
-                    type="range"
-                    min="15000"
-                    max="150000"
-                    step="15000"
-                    value={selectedBudgetRupees}
-                    onChange={(event) => setBudgetPaise(Number(event.target.value) * 100)}
-                    className={styles.budgetInput}
-                  />
-                  <div className={styles.budgetBreakpoints} aria-hidden="true">
-                    {budgetOptions.map((amount, index) => (
-                      <span
-                        key={amount}
-                        style={{ left: `${(index / (budgetOptions.length - 1)) * 100}%` }}
-                      >
-                        {amount / 1000}k
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <output className={styles.budgetOutput} htmlFor="quote-budget">
-                  {formatPaise(selectedBudgetRupees * 100)}
-                </output>
-                {budgetPaise !== undefined && (
-                  <button
-                    type="button"
-                    className={styles.clearBudgetButton}
-                    onClick={() => setBudgetPaise(undefined)}
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <section className={styles.buildRecommendations} aria-labelledby="build-recommendations-title">
-              <div className={styles.buildRecommendationHeader}>
-                <div>
-                  <span className={styles.sectionEyebrow}>Complete PC suggestions</span>
-                  <h2 id="build-recommendations-title">Build around your processor</h2>
-                  <p>Every suggestion includes the required parts and stays within the selected budget range.</p>
-                </div>
-                <div className={styles.platformToggle} role="group" aria-label="Processor family">
-                  <button
-                    type="button"
-                    className={platform === 'intel' ? styles.platformActive : ''}
-                    onClick={() => setPlatform('intel')}
-                  >
-                    Intel
-                  </button>
-                  <button
-                    type="button"
-                    className={platform === 'ryzen' ? styles.platformActive : ''}
-                    onClick={() => setPlatform('ryzen')}
-                  >
-                    Ryzen
-                  </button>
-                </div>
-              </div>
-
-              {budgetPaise === undefined ? (
-                <p className={styles.buildMessage}>Select a budget above to see complete Intel or Ryzen PC builds.</p>
-              ) : buildLoading ? (
-                <p className={styles.buildMessage}>Finding compatible {platform === 'intel' ? 'Intel' : 'Ryzen'} builds...</p>
-              ) : buildError ? (
-                <p className={styles.buildMessage}>{buildError}</p>
-              ) : (
-                <div className={styles.buildGrid}>
-                  {recommendedBuilds.map((build) => (
-                    <article key={build.id} className={styles.buildCard}>
-                      <div className={styles.buildCardTop}>
-                        <div>
-                          <span className={styles.buildProfile}>{build.profileId}</span>
-                          <h3>{platform === 'intel' ? 'Intel' : 'Ryzen'} complete PC</h3>
-                        </div>
-                        <strong>{formatPaise(build.totals.grandTotalPaise)}</strong>
-                      </div>
-                      <p className={styles.buildRange}>
-                        {build.isStretch ? 'Stretch option' : 'Within target'} · {Math.round(build.budgetUsePct)}% of budget
-                      </p>
-                      <ul className={styles.buildParts}>
-                        {build.parts.map((part) => (
-                          <li key={part.id}>
-                            <span>{part.name}</span>
-                            <strong>{formatPaise(part.pricing.pricePaise)}</strong>
-                          </li>
-                        ))}
-                      </ul>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </section>
 
             {/* Products Grid */}
             {productsLoading ? (

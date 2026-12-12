@@ -4,7 +4,7 @@ import { getQuoteByToken } from '@/lib/db/quotes';
 export const dynamic = 'force-dynamic';
 
 export async function GET(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ token: string }> }
 ) {
   try {
@@ -20,7 +20,8 @@ export async function GET(
     }
 
     return NextResponse.json({ quote });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || 'Internal server error' }, { status: 500 });
+  } catch (error) {
+    console.error('[quotes/token] lookup failed:', error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

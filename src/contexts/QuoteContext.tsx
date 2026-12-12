@@ -1,10 +1,11 @@
 "use client";
 
 import React, { createContext, useContext, useState, useMemo, useEffect, useCallback } from 'react';
-import type { Product, Category, AttributeDefinition, CompatibilityRule, TaxSettings, QuoteSwapSnapshot } from '@/lib/db/types';
+import type { Product, Category, AttributeDefinition, CompatibilityRule, TaxSettings, QuoteSwapSnapshot, ServiceItem } from '@/lib/db/types';
 import type { DeviceContext, CompatResult } from '@/lib/compat/types';
 import { evaluateProductCompatibility, validateCartConflicts } from '@/lib/compat/engine';
 import { calculateTotals, type LineItem } from '@/lib/pricing/calculator';
+import { resolveAppliedServices } from '@/lib/pricing/applied-services';
 
 export interface CartItem {
   product: Product;
@@ -25,7 +26,14 @@ interface QuoteContextValue {
   setCustomerStateCode: (code: number) => void;
   getCompatibility: (candidate: Product) => CompatResult;
   cartConflicts: string[];
+  /** Parts only. Drives the sidebar figure and the budget check. */
   totals: ReturnType<typeof calculateTotals>;
+  /** Parts + the selected service charges. Shown at checkout only. */
+  totalsWithServices: ReturnType<typeof calculateTotals>;
+  services: ServiceItem[];
+  /** The service charges applied to every quotation. Not customer-selectable. */
+  appliedServices: ServiceItem[];
+  serviceChargePaise: number;
   categories: Category[];
   attributes: AttributeDefinition[];
   rules: CompatibilityRule[];
@@ -46,19 +54,29 @@ export function QuoteProvider({
   initialAttributes,
   initialRules,
   initialTaxSettings,
+  initialServices = [],
 }: {
   children: React.ReactNode;
   initialCategories: Category[];
   initialAttributes: AttributeDefinition[];
   initialRules: CompatibilityRule[];
   initialTaxSettings: TaxSettings;
+  initialServices?: ServiceItem[];
 }) {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [deviceContext, setDeviceContext] = useState<DeviceContext>({});
   const [showIncompatible, setShowIncompatible] = useState<boolean>(false);
   const [customerStateCode, setCustomerStateCode] = useState<number>(initialTaxSettings.shopStateCode || 24);
-  const [budgetPaise, setBudgetPaise] = useState<number | undefined>(undefined);
+  const [budgetPaise, setBudgetPaise] = useState<number | undefined>(4000000);
   const [selectedSwaps, setSelectedSwaps] = useState<QuoteSwapSnapshot[]>([]);
+
+  // Service charges the shop adds to every quotation. The customer does not
+  // choose these, so the same rule runs here and in the quote API and the two
+  // cannot disagree about what is billed.
+  const appliedServices = useMemo(
+    () => resolveAppliedServices(initialServices),
+    [initialServices]
+  );
 
   // Load cart from sessionStorage on client mount
   useEffect(() => {
@@ -202,6 +220,44 @@ export function QuoteProvider({
       roundOff: initialTaxSettings.roundOff,
     });
   }, [cart, customerStateCode, initialTaxSettings]);
+
+  const serviceLineItems = useMemo<LineItem[]>(
+    () =>
+      appliedServices
+        .map((service) => ({
+          productId: service.id,
+          qty: 1,
+          unitPricePaise: service.pricePaise,
+          priceIncludesGst: service.priceIncludesGst,
+          gstRateBps: service.gstRateBps,
+          hsnCode: service.sacCode,
+        })),
+    [appliedServices]
+  );
+
+  // Recomputed over parts + services together rather than by adding two
+  // rounded grand totals, so the round-off is applied once to the real sum.
+  const totalsWithServices = useMemo(() => {
+    if (serviceLineItems.length === 0) return totals;
+    const partLineItems: LineItem[] = cart.map((i) => ({
+      productId: i.product.id,
+      qty: i.qty,
+      unitPricePaise: i.product.pricing.pricePaise,
+      priceIncludesGst: i.product.pricing.priceIncludesGst,
+      gstRateBps: i.product.pricing.gstRateBps,
+      hsnCode: i.product.pricing.hsnCode,
+    }));
+    return calculateTotals([...partLineItems, ...serviceLineItems], {
+      shopStateCode: initialTaxSettings.shopStateCode || 24,
+      customerStateCode,
+      roundOff: initialTaxSettings.roundOff,
+    });
+  }, [cart, serviceLineItems, totals, customerStateCode, initialTaxSettings]);
+
+  const serviceChargePaise = totalsWithServices.grandTotalPaise - totals.grandTotalPaise;
+
+  // Budget is checked against parts only: the sidebar shows a parts figure, so
+  // basing the verdict on anything else would contradict the number beside it.
   const overBudget = budgetPaise !== undefined && totals.grandTotalPaise > budgetPaise;
 
   return (
@@ -221,6 +277,10 @@ export function QuoteProvider({
         getCompatibility,
         cartConflicts,
         totals,
+        totalsWithServices,
+        services: initialServices,
+        appliedServices,
+        serviceChargePaise,
         categories: initialCategories,
         attributes: initialAttributes,
         rules: initialRules,

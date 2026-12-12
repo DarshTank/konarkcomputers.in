@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import type { ServiceItem } from '@/lib/db/types';
 import { formatPaise, rupeesToPaise } from '@/lib/pricing/calculator';
-import { Plus, Wrench, Edit2, Search } from 'lucide-react';
+import { Plus, Edit2, Search } from 'lucide-react';
 import styles from '../admin.module.css';
 import Pagination from '../components/Pagination';
 

@@ -1,20 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { quoteSubmissionSchema } from '@/lib/db/schemas';
-import { getAdminDb } from '@/lib/firebase/admin';
+import { callRpc, getDocs, listDocs } from '@/lib/db/store';
+import { isSupabaseConfigured } from '@/lib/supabase/admin';
 import type {
   Quote,
   QuoteItemSnapshot,
-  TaxSettings,
-  CompanySettings,
   Product,
   Category,
   AttributeDefinition,
   CompatibilityRule,
+  ServiceItem,
 } from '@/lib/db/types';
 import { calculateTotals, type LineItem } from '@/lib/pricing/calculator';
+import { resolveAppliedServices } from '@/lib/pricing/applied-services';
 import {
-  evaluateProductCompatibility,
   validateCartConflicts,
 } from '@/lib/compat/engine';
 import { generateQuotePdf } from '@/lib/pdf/quote-pdf';
@@ -22,7 +22,7 @@ import { sendQuoteEmail } from '@/lib/mailer';
 import { isQuoteEnabled, getCompanySettings, getTaxSettings } from '@/lib/db/settings';
 import { saveQuote } from '@/lib/db/quotes';
 import { checkSharedRateLimit, rateLimitKey, QUOTE_API_POLICY } from '@/lib/rate-limit';
-import { getCatalogSnapshot } from '@/lib/db/catalog';
+import { getCachedCompatConfig, getCatalogSnapshot } from '@/lib/db/catalog';
 
 export async function POST(request: NextRequest) {
   try {
@@ -59,21 +59,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Bot detected' }, { status: 400 });
     }
 
-    // Quotes require the live Firestore catalog.
-    let db = null;
-    try {
-      db = getAdminDb();
-    } catch {
-      db = null;
-    }
-    if (!db) {
+    // Quotes require the live catalog.
+    if (!isSupabaseConfigured()) {
       return NextResponse.json(
         { error: 'Quotation service is temporarily unavailable because the catalog database is not configured.' },
         { status: 503 }
       );
     }
 
-    // Load Tax & Company Settings (with local + Firestore persistence)
+    // Load tax & company settings
     const [taxSettings, companySettings, catalogSnapshot] = await Promise.all([
       getTaxSettings(),
       getCompanySettings(),
@@ -81,21 +75,21 @@ export async function POST(request: NextRequest) {
     ]);
 
     // Fetch products by IDs
+    let productsById: Map<string, Product>;
+    try {
+      const found = await getDocs<Product>('products', [...new Set(submission.items.map((item) => item.productId))]);
+      productsById = new Map(found.map((product) => [product.id, product]));
+    } catch (e) {
+      console.error('Failed to load quoted products:', e);
+      return NextResponse.json(
+        { error: 'Quotation service is temporarily unavailable. Please try again shortly.' },
+        { status: 503 }
+      );
+    }
+
     const productSnapshots: Product[] = [];
-
     for (const item of submission.items) {
-      let product: Product | undefined;
-
-      if (db) {
-        try {
-          const doc = await db.collection('products').doc(item.productId).get();
-          if (doc.exists) {
-            product = { id: doc.id, ...(doc.data() as Omit<Product, 'id'>) };
-          }
-        } catch (e) {
-          console.warn(`Failed to fetch product ${item.productId} from DB:`, e);
-        }
-      }
+      const product = productsById.get(item.productId);
 
       if (!product || !product.isActive) {
         return NextResponse.json(
@@ -113,16 +107,10 @@ export async function POST(request: NextRequest) {
     let rules: CompatibilityRule[] = [];
 
     try {
-      const [catSnap, attrSnap, ruleSnap] = await Promise.all([
-        db.collection('categories').where('isActive', '==', true).get(),
-        db.collection('attributeDefinitions').get(),
-        db.collection('compatibilityRules').where('isActive', '==', true).get(),
-      ]);
-      categories = catSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Category, 'id'>) }));
-      attributes = attrSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttributeDefinition, 'id'>) }));
-      rules = ruleSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CompatibilityRule, 'id'>) }));
+      // Cached; product prices above are still read fresh from the database.
+      ({ categories, attributes, rules } = await getCachedCompatConfig());
     } catch (e) {
-      console.error('Error fetching compatibility configuration from Firestore:', e);
+      console.error('Error fetching compatibility configuration:', e);
       return NextResponse.json(
         { error: 'Quotation service is temporarily unavailable because catalog configuration could not be loaded.' },
         { status: 503 }
@@ -157,14 +145,55 @@ export async function POST(request: NextRequest) {
       hsnCode: p.pricing.hsnCode,
     }));
 
-    const calculated = calculateTotals(lineItemsToCalc, {
+    // The applied service charges are decided here, not by the client: the
+    // customer is never offered a choice, so accepting ids from the browser
+    // would only create a way to bill a quote differently from the rule the
+    // builder told the customer about.
+    let serviceSnapshots: ServiceItem[] = [];
+    try {
+      serviceSnapshots = resolveAppliedServices(
+        await listDocs<ServiceItem>('services', { eq: { is_active: true } })
+      );
+    } catch (e) {
+      // A quotation priced for parts alone is wrong, so fail rather than
+      // silently under-bill.
+      console.error('Failed to load service charges:', e);
+      return NextResponse.json(
+        { error: 'Quotation service is temporarily unavailable because service charges could not be loaded.' },
+        { status: 503 }
+      );
+    }
+
+    const serviceLineItems: LineItem[] = serviceSnapshots.map((service) => ({
+      productId: service.id,
+      qty: 1,
+      unitPricePaise: service.pricePaise,
+      priceIncludesGst: service.priceIncludesGst,
+      gstRateBps: service.gstRateBps,
+      hsnCode: service.sacCode,
+    }));
+
+    // Parts and services are costed in one pass so the round-off is applied
+    // once to the real sum rather than twice to two partial totals.
+    const calculated = calculateTotals([...lineItemsToCalc, ...serviceLineItems], {
+      shopStateCode: taxSettings.shopStateCode || 24,
+      customerStateCode: submission.customer.stateCode,
+      roundOff: taxSettings.roundOff,
+    });
+
+    // Parts-only figure, used for the budget verdict so the stored quote agrees
+    // with the parts total the customer was shown in the builder sidebar.
+    const partsOnly = calculateTotals(lineItemsToCalc, {
       shopStateCode: taxSettings.shopStateCode || 24,
       customerStateCode: submission.customer.stateCode,
       roundOff: taxSettings.roundOff,
     });
 
     // Build frozen item snapshots
-    const itemsSnapshot: QuoteItemSnapshot[] = calculated.lines.map((line, idx) => {
+    const productLines = calculated.lines.slice(0, productSnapshots.length);
+    const serviceLines = calculated.lines.slice(productSnapshots.length);
+
+    const itemsSnapshot: QuoteItemSnapshot[] = productLines.map((line, idx) => {
       const prod = productSnapshots[idx];
       const cat = categories.find((c) => c.id === prod.categoryId);
       const specsSummary = Object.entries(prod.specs)
@@ -180,6 +209,7 @@ export async function POST(request: NextRequest) {
         sku: prod.sku,
         name: prod.name,
         imageUrl,
+        categoryId: prod.categoryId,
         categoryName: cat?.name || prod.categoryId,
         brandName: prod.brandId,
         specsSummary,
@@ -200,33 +230,17 @@ export async function POST(request: NextRequest) {
 
     // Generate Quote Number: KQ-{YYYY}-{0001}
     const currentYear = new Date().getFullYear();
-    let quoteNumber = `KQ-${currentYear}-0001`;
-
-    if (db) {
-      try {
-        const counterRef = db.collection('counters').doc('quotes');
-        quoteNumber = await db.runTransaction(async (transaction) => {
-          const counterDoc = await transaction.get(counterRef);
-          let lastNum = 0;
-          if (counterDoc.exists) {
-            const data = counterDoc.data();
-            if (data?.currentYear === currentYear) {
-              lastNum = data.lastNumber || 0;
-            }
-          }
-          const nextNum = lastNum + 1;
-          transaction.set(counterRef, { currentYear, lastNumber: nextNum }, { merge: true });
-          const padded = String(nextNum).padStart(4, '0');
-          return `KQ-${currentYear}-${padded}`;
-        });
-      } catch (e) {
-        console.warn('Counter transaction failed, generating pseudo-random sequential number:', e);
-        const rand = Math.floor(1000 + Math.random() * 9000);
-        quoteNumber = `KQ-${currentYear}-${rand}`;
-      }
-    } else {
-      const rand = Math.floor(1000 + Math.random() * 9000);
-      quoteNumber = `KQ-${currentYear}-${rand}`;
+    // Atomic and gap-free per year (see supabase/migrations). Never invent a
+    // number on failure: quote numbers are unique, and a guess could collide.
+    let quoteNumber: string;
+    try {
+      quoteNumber = await callRpc<string>('next_quote_number', { p_year: currentYear });
+    } catch (e) {
+      console.error('Could not allocate a quote number:', e);
+      return NextResponse.json(
+        { error: 'Quotation service is temporarily unavailable. Please try again shortly.' },
+        { status: 503 }
+      );
     }
 
     const publicToken = crypto.randomBytes(24).toString('hex');
@@ -234,7 +248,7 @@ export async function POST(request: NextRequest) {
     const validityDays = taxSettings.quoteValidityDays || 7;
     const validUntilSec = nowSec + validityDays * 24 * 60 * 60;
     const overBudget = submission.budgetPaise !== undefined &&
-      calculated.grandTotalPaise > submission.budgetPaise;
+      partsOnly.grandTotalPaise > submission.budgetPaise;
     const selectedSwaps = (submission.selectedSwaps || []).map((swap) => ({
       ...swap,
       selectedAt: { seconds: nowSec, nanoseconds: 0 },
@@ -256,6 +270,29 @@ export async function POST(request: NextRequest) {
         gstin: submission.customer.gstin || undefined,
       },
       items: itemsSnapshot,
+      serviceItems: serviceLines.map((line, idx): QuoteItemSnapshot => {
+        const service = serviceSnapshots[idx];
+        return {
+          productId: service.id,
+          sku: service.sacCode,
+          name: service.name,
+          categoryName: 'Service',
+          brandName: 'Konark Computers',
+          specsSummary: `SAC ${service.sacCode}`,
+          condition: 'new',
+          warrantyMonths: 0,
+          qty: line.qty,
+          unitPricePaise: line.unitPricePaise,
+          priceIncludesGst: line.priceIncludesGst,
+          gstRateBps: line.gstRateBps,
+          hsnCode: line.hsnCode,
+          taxablePaise: line.taxablePaise,
+          cgstPaise: line.cgstPaise,
+          sgstPaise: line.sgstPaise,
+          igstPaise: line.igstPaise,
+          lineTotalPaise: line.lineTotalPaise,
+        };
+      }),
       taxSnapshot: taxSettings,
       companySnapshot: companySettings,
       totals: {
@@ -274,7 +311,7 @@ export async function POST(request: NextRequest) {
         platform: submission.platform || 'intel',
         budgetPaise: submission.budgetPaise,
         profileId: submission.profileId,
-        baseBuildTotalPaise: calculated.grandTotalPaise,
+        baseBuildTotalPaise: partsOnly.grandTotalPaise,
         overBudget,
         catalogVersion: catalogSnapshot.catalogVersion,
         selectedSwaps,
@@ -292,36 +329,37 @@ export async function POST(request: NextRequest) {
       ],
     };
 
-    // Save quote across Firestore, local disk, and in-memory cache
+    // Save before replying: the customer gets a link to this quote.
     await saveQuote(quoteDoc);
 
-    // Generate PDF & Send Email asynchronously (does not block response)
-    (async () => {
+    // Awaited, not fire-and-forget: a serverless function is frozen the moment it
+    // responds, so a detached send is killed mid-SMTP-handshake and the customer never
+    // gets the PDF. The quote is already saved, so a send failure only costs the email.
+    let emailSent = false;
+    if (submission.customer.email) {
       try {
         const pdfBytes = await generateQuotePdf(quoteDoc);
-
-        if (submission.customer.email) {
-          await sendQuoteEmail({
-            quote: quoteDoc,
-            pdfBuffer: pdfBytes,
-            recipientEmail: submission.customer.email,
-          });
-        }
+        emailSent = await sendQuoteEmail({
+          quote: quoteDoc,
+          pdfBuffer: pdfBytes,
+          recipientEmail: submission.customer.email,
+        });
       } catch (err) {
-        console.error('Async PDF/Email notification error:', err);
+        console.error('Quote PDF/email delivery failed:', err);
       }
-    })();
+    }
 
     return NextResponse.json({
       success: true,
+      emailSent,
       quoteNumber: quoteDoc.quoteNumber,
       publicToken: quoteDoc.publicToken,
       quoteId: quoteDoc.id,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('API /api/quotes POST error:', error);
     return NextResponse.json(
-      { error: error?.message || 'Internal server error processing quote' },
+      { error: 'Internal server error processing quote' },
       { status: 500 }
     );
   }

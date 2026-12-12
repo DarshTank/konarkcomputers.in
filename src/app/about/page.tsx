@@ -6,6 +6,7 @@ import { Shield, Quote } from "lucide-react";
 import { YEARS_OF_EXPERIENCE } from "@/lib/constants";
 import { BUSINESS } from "@/lib/business";
 import styles from "./page.module.css";
+import { OG_IMAGES } from "@/lib/seo";
 
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
@@ -15,6 +16,7 @@ export const metadata: Metadata = {
     canonical: "/about",
   },
   openGraph: {
+    images: OG_IMAGES,
     title: "About Us – Computer Repair Experts Since 1999",
     description: `Learn about Konark Computers in Rajkot. Founded in 1999 by Omesh Tank, providing ${YEARS_OF_EXPERIENCE}+ years of IT repair & maintenance. Call ${BUSINESS.phoneDisplay}.`,
     url: "/about",

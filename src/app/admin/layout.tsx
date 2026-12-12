@@ -3,7 +3,6 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { getClientAuth } from '@/lib/firebase/client';
 import {
   LayoutDashboard,
   Package,
@@ -45,22 +44,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     setIsMobileNavOpen(false);
   }, [pathname]);
 
-  // Fetch logged-in admin email from Client Auth and session API
-  useEffect(() => {
-    try {
-      const auth = getClientAuth();
-      if (auth.currentUser?.email) {
-        setUserEmail(auth.currentUser.email);
-      }
-      const unsubscribe = auth.onAuthStateChanged((user) => {
-        if (user?.email) {
-          setUserEmail(user.email);
-        }
-      });
-      return () => unsubscribe();
-    } catch {}
-  }, []);
-
+  // The signed-in admin's email, from the verified server session.
   useEffect(() => {
     fetch('/api/admin/auth/session')
       .then((res) => (res.ok ? res.json() : null))

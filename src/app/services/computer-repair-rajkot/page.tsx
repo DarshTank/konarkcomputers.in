@@ -2,16 +2,18 @@ import type { Metadata } from "next";
 import { LandingPageTemplate, type LandingPageContent } from "@/components/LandingPage/LandingPageTemplate";
 import { BUSINESS } from "@/lib/business";
 import { YEARS_OF_EXPERIENCE } from "@/lib/constants";
+import { OG_IMAGES } from "@/lib/seo";
 
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
-  title: "Computer Repair in Rajkot – Desktop PC Servicing & Hardware Support",
+  title: "Computer Repair in Rajkot – Desktop PC Service",
   description: `Reliable computer repair in Rajkot by Konark Computers. Hardware diagnostics, power supply, motherboard repair with ${YEARS_OF_EXPERIENCE}+ years experience. Call ${BUSINESS.phoneDisplay}.`,
   alternates: {
     canonical: "/services/computer-repair-rajkot",
   },
   openGraph: {
-    title: "Computer Repair in Rajkot – Desktop PC Servicing & Hardware Support",
+    images: OG_IMAGES,
+    title: "Computer Repair in Rajkot – Desktop PC Service",
     description: `Reliable computer repair in Rajkot by Konark Computers. Desktop PC troubleshooting, hardware diagnostics, and parts support. Call ${BUSINESS.phoneDisplay}.`,
     url: "/services/computer-repair-rajkot",
   },
