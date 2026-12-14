@@ -179,7 +179,9 @@ async function loadQuoteCatalogMetadata(): Promise<QuoteCatalogMetadata> {
   try {
     const active = { eq: { is_active: true } };
     const [categories, attributes, rules, services] = await Promise.all([
-      listDocs<Category>('categories', active),
+      // In the admin's sort order (Categories → Sort order), not by id, which
+      // listed the quote sidebar alphabetically.
+      listDocs<Category>('categories', { ...active, orderBy: 'sort_order' }),
       listDocs<AttributeDefinition>('attribute_definitions', ATTRIBUTES_IN_DISPLAY_ORDER),
       listDocs<CompatibilityRule>('compatibility_rules', active),
       listDocs<ServiceItem>('services', active),
@@ -258,6 +260,22 @@ async function loadQuoteProductPage(
     }));
 
   return { products, total: matching.length };
+}
+
+/**
+ * Current copies of specific products, so a cart restored from the session can
+ * be repriced. Same cached source and filters as the catalog pages, so the cart
+ * shows exactly what the catalog and the quotation will charge.
+ */
+export async function getQuoteProductsByIds(ids: string[]): Promise<Product[]> {
+  const wanted = new Set(ids);
+  const source = await getCachedProducts();
+  return source
+    .filter((product) => wanted.has(product.id) && product.isActive === true && product.isPublished === true)
+    .map((product) => ({
+      ...product,
+      warrantyMonths: product.warrantyMonths > 0 ? product.warrantyMonths : 12,
+    }));
 }
 
 export function getQuoteProductPage(

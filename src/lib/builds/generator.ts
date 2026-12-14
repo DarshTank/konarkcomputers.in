@@ -8,6 +8,7 @@ import type {
   ServiceItem,
 } from '../db/types';
 import { calculateTotals, type CalculatedTotals, type LineItem } from '../pricing/calculator';
+import { resolveAppliedServices } from '../pricing/applied-services';
 import { evaluateProductCompatibility, validateCartConflicts } from '../compat/engine';
 import type { ProductForCompat } from '../compat/types';
 
@@ -31,7 +32,11 @@ export interface GeneratedBuild {
   id: string;
   profileId: string;
   items: { productId: string; categoryId: string; qty: number }[];
+  /** Parts only, the figure the quote cart shows once this build is picked. */
   totals: CalculatedTotals;
+  /** Parts + service charges: the grand total the quotation will show. */
+  totalsWithServices: CalculatedTotals;
+  /** Service charges the quotation will add on top of `totals`. */
   serviceLines: QuoteItemSnapshot[];
   budgetUsePct: number;
   isStretch: boolean;
@@ -155,9 +160,13 @@ export function generateBuilds(
 
   const shopStateCode = catalog.taxSettings.shopStateCode;
   const customerStateCode = request.customerStateCode ?? shopStateCode;
-  const serviceItems = catalog.services.filter((service) =>
-    service.isActive && config.autoServiceItemIds.includes(service.id)
-  );
+  // The services the quotation will bill, from the same rule the quote API uses.
+  // They are reported alongside each build but kept out of its price: the budget,
+  // the card price, the quote sidebar and the server's budget verdict are all
+  // parts-only, so a suggested PC must show the same figure the cart will show.
+  // (Pricing it with only some services made the card disagree with both the
+  // cart and the final quotation.)
+  const serviceItems = resolveAppliedServices(catalog.services);
   const serviceLineItems = serviceItems.map((service): LineItem => ({
     productId: service.id,
     qty: 1,
@@ -189,7 +198,8 @@ export function generateBuilds(
       strict: true,
     }).status !== 'incompatible';
 
-  const totalsFor = (parts: Product[]) => calculateTotals(
+  /** Parts only, or parts + services in one pass (as the quote API costs a quotation). */
+  const totalsFor = (parts: Product[], withServices = false) => calculateTotals(
     [
       ...parts.map((product): LineItem => ({
         productId: product.id,
@@ -199,7 +209,7 @@ export function generateBuilds(
         gstRateBps: product.pricing.gstRateBps,
         hsnCode: product.pricing.hsnCode,
       })),
-      ...serviceLineItems,
+      ...(withServices ? serviceLineItems : []),
     ],
     { shopStateCode, customerStateCode, roundOff: catalog.taxSettings.roundOff }
   );
@@ -346,6 +356,7 @@ export function generateBuilds(
       profileId: profile.id,
       items: selected.map((product) => ({ productId: product.id, categoryId: product.categoryId, qty: 1 })),
       totals,
+      totalsWithServices: totalsFor(selected, true),
       serviceLines: serviceItems.map(snapshotService),
       budgetUsePct: (totals.grandTotalPaise / request.budgetPaise) * 100,
       isStretch,

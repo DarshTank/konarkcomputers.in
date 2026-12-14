@@ -1,0 +1,219 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: rgba(15, 15, 26, 0.7);
+  backdrop-filter: blur(4px);
+  animation: fadeIn 0.18s ease-out;
+}
+
+.dialog {
+  width: 100%;
+  max-width: 460px;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: clamp(1.5rem, 4vw, 2.25rem);
+  border-radius: var(--radius-xl);
+  background: var(--color-white);
+  box-shadow: var(--shadow-xl);
+  text-align: center;
+  animation: popIn 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: var(--space-4);
+  border-radius: 50%;
+  color: var(--color-accent);
+  background: var(--color-accent-muted);
+}
+
+.title {
+  margin-bottom: var(--space-2);
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  color: var(--color-dark);
+}
+
+.text {
+  margin: 0 auto var(--space-5);
+  max-width: 34ch;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+}
+
+.text strong {
+  color: var(--color-dark);
+}
+
+.compare {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-6);
+  text-align: left;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+}
+
+.rowOld {
+  background: var(--color-surface-warm);
+}
+
+.rowOld strong,
+.rowOld .rowPrice {
+  color: var(--color-text-muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.rowNew {
+  border-color: var(--color-teal);
+  background: rgba(15, 150, 156, 0.07);
+}
+
+.rowIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  background: var(--color-white);
+}
+
+.rowNew .rowIcon {
+  color: var(--color-white);
+  background: var(--color-teal);
+}
+
+.rowBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rowLabel {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.rowNew .rowLabel {
+  color: var(--color-teal);
+}
+
+.rowBody strong {
+  font-size: var(--text-sm);
+  color: var(--color-dark);
+}
+
+.muted {
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.rowPrice {
+  flex-shrink: 0;
+  font-weight: 700;
+  font-size: var(--text-sm);
+  color: var(--color-dark);
+}
+
+.arrow {
+  display: inline-flex;
+  color: var(--color-teal);
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.keepButton,
+.switchButton {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 46px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-full);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, transform 0.2s;
+}
+
+.keepButton {
+  border: 1px solid var(--color-border);
+  color: var(--color-dark);
+  background: var(--color-white);
+}
+
+.keepButton:hover {
+  border-color: var(--color-dark);
+}
+
+.switchButton {
+  border: 1px solid var(--color-teal);
+  color: var(--color-white);
+  background: var(--color-teal);
+}
+
+.switchButton:hover {
+  background: var(--color-teal-hover);
+  transform: translateY(-1px);
+}
+
+.keepButton:focus-visible,
+.switchButton:focus-visible {
+  outline: 2px solid var(--color-teal);
+  outline-offset: 2px;
+}
+
+@media (max-width: 420px) {
+  .actions {
+    flex-direction: column-reverse;
+  }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+}
+
+@keyframes popIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay,
+  .dialog {
+    animation: none;
+  }
+}

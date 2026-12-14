@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect, useRef, type CSSProperties } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback, type CSSProperties } from 'react';
 import { useQuote } from '@/contexts/QuoteContext';
 import type { Product } from '@/lib/db/types';
 import { QuoteSidebar } from './QuoteSidebar';
@@ -8,6 +8,7 @@ import { ProductCard } from './ProductCard';
 import { QuoteSummary } from './QuoteSummary';
 import { QuoteSubmissionModal } from './QuoteSubmissionModal';
 import { ReportIssue } from './ReportIssue';
+import { ReplaceBuildDialog } from './ReplaceBuildDialog';
 import { Search, ArrowUpDown, RefreshCw } from 'lucide-react';
 import { PageHero } from '@/components/PageHero/PageHero';
 import { formatPaise } from '@/lib/pricing/calculator';
@@ -22,7 +23,10 @@ type RecommendedBuild = {
   profileId: string;
   /** Full products, so a selected build can go straight into the quote cart. */
   parts: Product[];
+  /** Parts only (the budget is measured against this). */
   totals: { grandTotalPaise: number };
+  /** Parts + service charges: what the cart and the quotation will show. */
+  totalsWithServices: { grandTotalPaise: number };
   budgetUsePct: number;
   isStretch: boolean;
 };
@@ -44,9 +48,9 @@ export function QuoteBuilder({
     clearQuote,
     showIncompatible,
     getCompatibility,
-    budgetPaise,
     setBudgetPaise,
     refreshProducts,
+    totalsWithServices,
   } = useQuote();
 
   const [products, setProducts] = useState<Product[]>(initialProducts);
@@ -74,6 +78,9 @@ export function QuoteBuilder({
   // Suggestions are opt-in. Someone who came to browse parts should not have a whole
   // PC generated at them just because they nudged the budget slider.
   const [showSuggestions, setShowSuggestions] = useState(false);
+  /** A suggested PC waiting for the customer to confirm it may replace their parts. */
+  const [pendingBuild, setPendingBuild] = useState<RecommendedBuild | null>(null);
+  const cancelPendingBuild = useCallback(() => setPendingBuild(null), []);
   const budgetMinRupees = 40000;
   const budgetMaxRupees = 150000;
   // The step has to divide the range exactly, or the top of the range sits off the
@@ -84,23 +91,19 @@ export function QuoteBuilder({
     { length: Math.round((budgetMaxRupees - budgetMinRupees) / budgetStepRupees) + 1 },
     (_, index) => budgetMinRupees + index * budgetStepRupees
   );
-  const selectedBudgetRupees = budgetPaise === undefined
-    ? budgetOptions[0]
-    : Math.min(
-        budgetMaxRupees,
-        Math.max(
-          budgetMinRupees,
-          budgetMinRupees +
-            Math.round((budgetPaise / 100 - budgetMinRupees) / budgetStepRupees) * budgetStepRupees
-        )
-      );
-
-  useEffect(() => {
-    const normalizedBudgetPaise = selectedBudgetRupees * 100;
-    if (budgetPaise !== undefined && budgetPaise !== normalizedBudgetPaise) {
-      setBudgetPaise(normalizedBudgetPaise);
-    }
-  }, [budgetPaise, selectedBudgetRupees, setBudgetPaise]);
+  // The slider only steers the suggestions. It becomes the quote's budget when the
+  // customer selects one of the suggested PCs, never before, so someone picking
+  // parts by hand gets no budget at all.
+  const [targetBudgetRupees, setTargetBudgetRupees] = useState(budgetMinRupees);
+  const selectedBudgetRupees = Math.min(
+    budgetMaxRupees,
+    Math.max(
+      budgetMinRupees,
+      budgetMinRupees +
+        Math.round((targetBudgetRupees - budgetMinRupees) / budgetStepRupees) * budgetStepRupees
+    )
+  );
+  const targetBudgetPaise = selectedBudgetRupees * 100;
 
   useEffect(() => {
     // The server rendered page 1 of the starting category. Refetching it on
@@ -159,7 +162,7 @@ export function QuoteBuilder({
   }, [selectedCategoryId, inStockOnly]);
 
   useEffect(() => {
-    if (!showSuggestions || budgetPaise === undefined) {
+    if (!showSuggestions) {
       setRecommendedBuilds([]);
       setBuildError(null);
       return;
@@ -171,7 +174,7 @@ export function QuoteBuilder({
     fetch('/api/builds', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ platform, budgetPaise }),
+      body: JSON.stringify({ platform, budgetPaise: targetBudgetPaise }),
       signal: controller.signal,
     })
       .then(async (response) => {
@@ -200,7 +203,7 @@ export function QuoteBuilder({
       });
 
     return () => controller.abort();
-  }, [budgetPaise, platform, showSuggestions]);
+  }, [targetBudgetPaise, platform, showSuggestions]);
 
   // Live real-time response if quote page is disabled while active
   useEffect(() => {
@@ -242,13 +245,19 @@ export function QuoteBuilder({
   const handleSelectBuild = (build: RecommendedBuild) => {
     // A complete PC replaces the cart rather than piling on top of it, but the
     // customer's own picks are theirs to lose, so never discard them silently.
-    if (cart.length > 0 && !window.confirm(
-      'This replaces the parts already in your quote with the suggested PC. Continue?'
-    )) {
+    if (cart.length > 0) {
+      setPendingBuild(build);
       return;
     }
+    applyBuild(build);
+  };
+
+  const applyBuild = (build: RecommendedBuild) => {
+    setPendingBuild(null);
     clearQuote();
     build.parts.forEach((part) => addToQuote(part, 1));
+    // Picking a suggested PC is what fixes the budget for this quotation.
+    setBudgetPaise(targetBudgetPaise);
     setIsModalOpen(true);
   };
 
@@ -386,12 +395,7 @@ export function QuoteBuilder({
                   <button
                     type="button"
                     className={styles.suggestButton}
-                    onClick={() => {
-                      setShowSuggestions(true);
-                      // The slider already shows the minimum, so commit that rather than
-                      // asking for a budget the customer thinks they have already given.
-                      if (budgetPaise === undefined) setBudgetPaise(budgetMinRupees * 100);
-                    }}
+                    onClick={() => setShowSuggestions(true)}
                   >
                     Suggest complete PCs
                   </button>
@@ -405,9 +409,7 @@ export function QuoteBuilder({
                     <div>
                       <strong>Set a build budget</strong>
                       <span>
-                        {budgetPaise === undefined
-                          ? 'Choose a target from ₹40,000 to ₹1,50,000.'
-                          : `Keep your estimate within ${formatPaise(selectedBudgetRupees * 100)}.`}
+                        Choose a target from ₹40,000 to ₹1,50,000. It is set on your quote when you pick a PC.
                       </span>
                     </div>
                     <div className={styles.budgetControls}>
@@ -420,7 +422,7 @@ export function QuoteBuilder({
                           max={budgetMaxRupees}
                           step={budgetStepRupees}
                           value={selectedBudgetRupees}
-                          onChange={(event) => setBudgetPaise(Number(event.target.value) * 100)}
+                          onChange={(event) => setTargetBudgetRupees(Number(event.target.value))}
                           className={styles.budgetInput}
                         />
                         <div className={styles.budgetBreakpoints} aria-hidden="true">
@@ -445,9 +447,7 @@ export function QuoteBuilder({
                     </div>
                   </div>
 
-                  {budgetPaise === undefined ? (
-                    <p className={styles.buildMessage}>Set a budget above to see complete Intel or Ryzen PC builds.</p>
-                  ) : buildLoading ? (
+                  {buildLoading ? (
                     <p className={styles.buildMessage}>Finding compatible {platform === 'intel' ? 'Intel' : 'Ryzen'} builds...</p>
                   ) : buildError ? (
                     <p className={styles.buildMessage}>{buildError}</p>
@@ -460,7 +460,10 @@ export function QuoteBuilder({
                               <span className={styles.buildProfile}>{build.profileId}</span>
                               <h3>{platform === 'intel' ? 'Intel' : 'Ryzen'} complete PC</h3>
                             </div>
-                            <strong>{formatPaise(build.totals.grandTotalPaise)}</strong>
+                            {/* The same total the cart and the quotation will show. */}
+                            <div className={styles.buildPrice}>
+                              <strong>{formatPaise(build.totalsWithServices.grandTotalPaise)}</strong>
+                            </div>
                           </div>
                           <p className={styles.buildRange}>
                             {build.isStretch ? 'Stretch option' : 'Within target'} · {Math.round(build.budgetUsePct)}% of budget
@@ -488,10 +491,7 @@ export function QuoteBuilder({
                   <button
                     type="button"
                     className={styles.hideSuggestionsButton}
-                    onClick={() => {
-                      setShowSuggestions(false);
-                      setBudgetPaise(undefined);
-                    }}
+                    onClick={() => setShowSuggestions(false)}
                   >
                     Hide suggestions and browse parts instead
                   </button>
@@ -642,6 +642,23 @@ export function QuoteBuilder({
 
       {/* Submission Modal */}
       <QuoteSubmissionModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
+
+      {pendingBuild && (
+        <ReplaceBuildDialog
+          current={{
+            itemCount: cart.reduce((sum, item) => sum + item.qty, 0),
+            totalPaise: totalsWithServices.grandTotalPaise,
+          }}
+          next={{
+            title: `${platform === 'intel' ? 'Intel' : 'Ryzen'} complete PC`,
+            profile: pendingBuild.profileId,
+            partCount: pendingBuild.parts.length,
+            totalPaise: pendingBuild.totalsWithServices.grandTotalPaise,
+          }}
+          onConfirm={() => applyBuild(pendingBuild)}
+          onCancel={cancelPendingBuild}
+        />
+      )}
     </div>
   );
 }

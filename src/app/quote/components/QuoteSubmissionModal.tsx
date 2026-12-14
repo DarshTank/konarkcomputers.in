@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useQuote } from '@/contexts/QuoteContext';
 import { INDIAN_STATES } from '@/lib/constants/states';
 import { formatPaise } from '@/lib/pricing/calculator';
-import { X, Send, Loader2 } from 'lucide-react';
+import { X, Send, Loader2, Plus } from 'lucide-react';
 import styles from '../page.module.css';
 
 export function QuoteSubmissionModal({
@@ -19,8 +19,7 @@ export function QuoteSubmissionModal({
   const {
     cart,
     deviceContext,
-    totals,
-    appliedServices,
+    totalsWithServices,
     customerStateCode,
     setCustomerStateCode,
     budgetPaise,
@@ -131,7 +130,7 @@ export function QuoteSubmissionModal({
       if (typeof window !== 'undefined' && (window as any).gtag) {
         (window as any).gtag('event', 'quote_submitted', {
           quote_number: data.quoteNumber,
-          grand_total_paise: totals.grandTotalPaise,
+          grand_total_paise: totalsWithServices.grandTotalPaise,
         });
       }
 
@@ -163,21 +162,15 @@ export function QuoteSubmissionModal({
           Review your estimate and receive an official PDF quotation with a valid serialised quotation number.
         </p>
 
-        {/* Parts only. The service charges are priced on the server and shown
-            on the generated quotation, so no grand total is quoted here. */}
+        {/* One figure: the quotation's grand total. The breakdown is on the quotation. */}
         <div className={styles.checkoutBreakdown}>
-          <div className={styles.checkoutRow}>
-            <span>Parts total (incl. GST)</span>
-            <span>{formatPaise(totals.grandTotalPaise)}</span>
+          <div className={`${styles.checkoutRow} ${styles.checkoutGrandRow}`}>
+            <span>Total</span>
+            <span>{formatPaise(totalsWithServices.grandTotalPaise)}</span>
           </div>
-
-          {appliedServices.length > 0 && (
-            <p className={styles.checkoutServiceNote}>
-              Service charges for assembly and installation will be added to this
-              estimate. Your official quotation will show them as separate lines
-              along with the final grand total.
-            </p>
-          )}
+          <p className={styles.totalNote}>
+            Includes GST and service charges. The detailed breakdown will be shown in your final quotation.
+          </p>
         </div>
 
         {error && (
@@ -307,8 +300,10 @@ export function QuoteSubmissionModal({
               className="btn btn--outline"
               onClick={onClose}
               style={{ color: 'var(--color-dark)', borderColor: 'var(--color-border)', minHeight: '44px' }}
+              title="Close this form and keep choosing parts from the catalogue"
             >
-              Cancel
+              {/* Closing keeps the quote as it is, so this is for adding parts, not giving up. */}
+              <Plus size={18} style={{ flexShrink: 0 }} /> Add More Parts
             </button>
             <button
               type="submit"

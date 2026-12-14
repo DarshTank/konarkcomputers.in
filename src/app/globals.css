@@ -109,8 +109,18 @@
 
 html {
   scroll-behavior: smooth;
-  -webkit-text-size-adjust: 100%;
+  /* Turns off the browser's text auto-sizing ("font boosting"). Safari reads the
+     prefixed property; Chrome on Android only reads the unprefixed one. Without
+     it Chrome re-boosts text every time the address bar slides in on scroll-up,
+     so headings and paragraphs visibly jump in size. */
+  text-size-adjust: 100%;
   font-size: 16px;
+}
+
+/* Kept as its own rule so the CSS optimiser cannot fold it into the standard
+   property above: iPhone Safari still reads only this prefixed form. */
+html {
+  -webkit-text-size-adjust: 100%;
 }
 
 body {

@@ -5,8 +5,11 @@
 /* ── Hero ── */
 .hero {
   position: relative;
+  /* svh, not dvh: dvh follows the mobile address bar as it shows and hides, so
+     the hero (and everything under it) resized on every scroll direction change.
+     svh is the fixed "bar shown" height, so the hero stays one size. */
   min-height: calc(100vh - 80px);
-  min-height: calc(100dvh - 80px);
+  min-height: calc(100svh - 80px);
   display: flex;
   align-items: center;
   justify-content: center;

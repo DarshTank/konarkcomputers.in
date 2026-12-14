@@ -93,6 +93,24 @@ function LoginForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(IS_CONFIGURED ? null : ERRORS.notConfigured);
 
+  /** Draws Google's button to fit the slot (Google allows 200–400px). */
+  const renderGoogleButton = useCallback(() => {
+    const google = window.google;
+    const slot = buttonRef.current;
+    if (!google || !slot) return;
+    const width = Math.max(200, Math.min(320, Math.floor(slot.clientWidth) || 320));
+    slot.replaceChildren();
+    google.accounts.id.renderButton(slot, {
+      type: 'standard',
+      theme: 'outline',
+      size: 'large',
+      text: 'signin_with',
+      shape: 'pill',
+      logo_alignment: 'center',
+      width,
+    });
+  }, []);
+
   const setupButton = useCallback(async () => {
     const google = window.google;
     if (!IS_CONFIGURED || !google || !buttonRef.current) return;
@@ -142,17 +160,29 @@ function LoginForm() {
       },
     });
 
-    buttonRef.current.replaceChildren();
-    google.accounts.id.renderButton(buttonRef.current, {
-      type: 'standard',
-      theme: 'outline',
-      size: 'large',
-      text: 'signin_with',
-      shape: 'pill',
-      logo_alignment: 'center',
-      width: Math.min(320, buttonRef.current.clientWidth || 320),
+    renderGoogleButton();
+  }, [redirectPath, renderGoogleButton]);
+
+  // Google's button is a fixed-width iframe, so redraw it whenever the slot
+  // changes width (rotation, resize) instead of letting it overflow the card.
+  useEffect(() => {
+    const slot = buttonRef.current;
+    if (!scriptReady || !slot || typeof ResizeObserver === 'undefined') return;
+    let lastWidth = slot.clientWidth;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      const width = slot.clientWidth;
+      if (width === lastWidth) return;
+      lastWidth = width;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(renderGoogleButton);
     });
-  }, [redirectPath]);
+    observer.observe(slot);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [scriptReady, renderGoogleButton]);
 
   // Covers a script already loaded by an earlier visit to this page in the same tab.
   useEffect(() => {

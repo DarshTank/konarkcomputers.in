@@ -11,15 +11,9 @@ export function QuoteSummary({ onOpenForm }: { onOpenForm: () => void }) {
     cart,
     removeFromQuote,
     updateQty,
-    totals,
+    totalsWithServices: grand,
     clearQuote,
-    customerStateCode,
-    budgetPaise,
-    overBudget,
-    appliedServices,
   } = useQuote();
-
-  const isSameState = customerStateCode === 24;
 
   if (cart.length === 0) {
     return (
@@ -100,61 +94,17 @@ export function QuoteSummary({ onOpenForm }: { onOpenForm: () => void }) {
           })}
         </div>
 
-        {/* GST Totals Breakdown */}
+        {/* One figure only: the quotation's grand total (parts + service
+            charges, incl. GST). The breakdown is on the quotation itself. */}
         <div className={styles.summaryTotals}>
-          <div className={styles.totalRow}>
-            <span>Taxable Amount:</span>
-            <span>{formatPaise(totals.taxablePaise)}</span>
-          </div>
-
-          {isSameState ? (
-            <>
-              <div className={styles.totalRow}>
-                <span>CGST (9%):</span>
-                <span>{formatPaise(totals.cgstPaise)}</span>
-              </div>
-              <div className={styles.totalRow}>
-                <span>SGST (9%):</span>
-                <span>{formatPaise(totals.sgstPaise)}</span>
-              </div>
-            </>
-          ) : (
-            <div className={styles.totalRow}>
-              <span>IGST (18%):</span>
-              <span>{formatPaise(totals.igstPaise)}</span>
-            </div>
-          )}
-
-          {totals.roundOffPaise !== 0 && (
-            <div className={styles.totalRow}>
-              <span>Round Off:</span>
-              <span>
-                {totals.roundOffPaise > 0 ? '+' : ''}
-                {formatPaise(totals.roundOffPaise)}
-              </span>
-            </div>
-          )}
-
           <div className={styles.grandTotalRow}>
-            <span>Estimated Total:</span>
-            <span>{formatPaise(totals.grandTotalPaise)}</span>
+            <span>Total:</span>
+            <span>{formatPaise(grand.grandTotalPaise)}</span>
           </div>
-        </div>
-
-        {budgetPaise !== undefined && (
-          <div className={`${styles.budgetStatus} ${overBudget ? styles.budgetStatusOver : ''}`}>
-            <span>{overBudget ? 'Over budget' : 'Within budget'}</span>
-            <strong>{formatPaise(Math.abs(budgetPaise - totals.grandTotalPaise))} {overBudget ? 'over' : 'remaining'}</strong>
-          </div>
-        )}
-
-        {appliedServices.length > 0 && (
-          <p className={styles.serviceNote}>
-            This is the parts total{budgetPaise !== undefined ? ', and the budget check above covers parts only' : ''}.
-            Fitting, assembly and installation are charged separately — you will see the
-            service charges and the final grand total at checkout.
+          <p className={styles.totalNote}>
+            Includes GST and service charges. The detailed breakdown will be shown in your final quotation.
           </p>
-        )}
+        </div>
 
         </div>
 
@@ -171,7 +121,7 @@ export function QuoteSummary({ onOpenForm }: { onOpenForm: () => void }) {
             {cart.reduce((sum, i) => sum + i.qty, 0)} items in quote
           </div>
           <div style={{ fontSize: 'var(--text-base)', fontWeight: 'bold' }}>
-            {formatPaise(totals.grandTotalPaise)}
+            {formatPaise(grand.grandTotalPaise)}
           </div>
         </div>
         <button

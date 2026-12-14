@@ -7,6 +7,9 @@ import { evaluateProductCompatibility, validateCartConflicts } from '@/lib/compa
 import { calculateTotals, type LineItem } from '@/lib/pricing/calculator';
 import { resolveAppliedServices } from '@/lib/pricing/applied-services';
 
+/** Session key for the budget of the suggested PC the customer picked. */
+const BUDGET_STORAGE_KEY = 'konark_quote_build_budget';
+
 export interface CartItem {
   product: Product;
   qty: number;
@@ -26,9 +29,12 @@ interface QuoteContextValue {
   setCustomerStateCode: (code: number) => void;
   getCompatibility: (candidate: Product) => CompatResult;
   cartConflicts: string[];
-  /** Parts only. Drives the sidebar figure and the budget check. */
+  /** Parts only. The parts subtotal and the budget check. */
   totals: ReturnType<typeof calculateTotals>;
-  /** Parts + the selected service charges. Shown at checkout only. */
+  /**
+   * Parts + the service charges, costed exactly as the quote API does: the
+   * figure every screen shows as the total, and the quotation's grand total.
+   */
   totalsWithServices: ReturnType<typeof calculateTotals>;
   services: ServiceItem[];
   /** The service charges applied to every quotation. Not customer-selectable. */
@@ -67,7 +73,9 @@ export function QuoteProvider({
   const [deviceContext, setDeviceContext] = useState<DeviceContext>({});
   const [showIncompatible, setShowIncompatible] = useState<boolean>(false);
   const [customerStateCode, setCustomerStateCode] = useState<number>(initialTaxSettings.shopStateCode || 24);
-  const [budgetPaise, setBudgetPaise] = useState<number | undefined>(4000000);
+  // No budget until the customer picks a suggested PC: someone choosing parts
+  // themselves never set one, so the quote must not invent one for them.
+  const [budgetPaise, setBudgetPaise] = useState<number | undefined>(undefined);
   const [selectedSwaps, setSelectedSwaps] = useState<QuoteSwapSnapshot[]>([]);
 
   // Service charges the shop adds to every quotation. The customer does not
@@ -83,9 +91,31 @@ export function QuoteProvider({
     try {
       const savedCart = sessionStorage.getItem('konark_quote_cart');
       const savedContext = sessionStorage.getItem('konark_device_context');
-      if (savedCart) setCart(JSON.parse(savedCart));
+      if (savedCart) {
+        const restored: CartItem[] = JSON.parse(savedCart);
+        setCart(restored);
+        // The saved copies carry the prices from when they were added. Reprice
+        // them now, so the sidebar matches what the quotation will charge.
+        const ids = restored.map((item) => item.product.id);
+        if (ids.length > 0) {
+          fetch(`/api/quote/products?ids=${encodeURIComponent(ids.join(','))}`)
+            .then((response) => (response.ok ? response.json() : null))
+            .then((data) => {
+              const fresh = new Map<string, Product>((data?.products ?? []).map((p: Product) => [p.id, p]));
+              if (fresh.size === 0) return;
+              setCart((prev) => prev.map((item) => {
+                const current = fresh.get(item.product.id);
+                return current ? { ...item, product: current } : item;
+              }));
+            })
+            .catch(() => {});
+        }
+      }
       if (savedContext) setDeviceContext(JSON.parse(savedContext));
-      const savedBudget = sessionStorage.getItem('konark_quote_budget');
+      // The old key may hold the ₹40,000 that used to be applied by default;
+      // drop it so an open tab does not keep showing a budget nobody chose.
+      sessionStorage.removeItem('konark_quote_budget');
+      const savedBudget = sessionStorage.getItem(BUDGET_STORAGE_KEY);
       if (savedBudget) setBudgetPaise(Number(savedBudget));
       const savedSwaps = sessionStorage.getItem('konark_quote_swaps');
       if (savedSwaps) setSelectedSwaps(JSON.parse(savedSwaps));
@@ -97,8 +127,8 @@ export function QuoteProvider({
     try {
       sessionStorage.setItem('konark_quote_cart', JSON.stringify(cart));
       sessionStorage.setItem('konark_device_context', JSON.stringify(deviceContext));
-      if (budgetPaise === undefined) sessionStorage.removeItem('konark_quote_budget');
-      else sessionStorage.setItem('konark_quote_budget', String(budgetPaise));
+      if (budgetPaise === undefined) sessionStorage.removeItem(BUDGET_STORAGE_KEY);
+      else sessionStorage.setItem(BUDGET_STORAGE_KEY, String(budgetPaise));
       sessionStorage.setItem('konark_quote_swaps', JSON.stringify(selectedSwaps));
     } catch {}
   }, [cart, deviceContext, budgetPaise, selectedSwaps]);
@@ -157,6 +187,8 @@ export function QuoteProvider({
 
   const clearQuote = () => {
     setCart([]);
+    // The budget belongs to the suggested PC that was in the quote.
+    setBudgetPaise(undefined);
   };
 
   // Convert for compatibility engine

@@ -287,6 +287,9 @@
   justify-content: center;
   width: 100%;
   max-width: 320px;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 999px;
 }
 
 .notice {
@@ -351,5 +354,20 @@
   .logoTile img {
     width: 50px;
     height: 50px;
+  }
+}
+
+/* ── Phones: tighter padding so Google's button (200px minimum) always fits ── */
+@media (max-width: 400px) {
+  .brandPanel {
+    padding: var(--space-5) 1.25rem;
+  }
+
+  .signInPanel {
+    padding: 1.75rem 1.25rem;
+  }
+
+  .buttonArea {
+    padding: 10px;
   }
 }
