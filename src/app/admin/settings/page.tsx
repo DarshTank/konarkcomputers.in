@@ -5,8 +5,10 @@ import type { TaxSettings, CompanySettings, BuildConfig } from '@/lib/db/types';
 import { Save, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import styles from '../admin.module.css';
 import { PUBLIC_QUOTES_TEMPORARILY_DISABLED } from '@/lib/feature-flags';
+import { useDialog } from '@/components/Dialog/DialogProvider';
 
 export default function AdminSettingsPage() {
+  const dialog = useDialog();
   const [tax, setTax] = useState<Partial<TaxSettings>>({
     shopStateCode: 24,
     defaultGstRateBps: 1800,
@@ -102,11 +104,11 @@ export default function AdminSettingsPage() {
       } else {
         const err1 = !resSettings.ok ? await resSettings.json().catch(() => ({})) : {};
         const err2 = !resQuote.ok ? await resQuote.json().catch(() => ({})) : {};
-        const msg = err1.error || err2.error || 'Failed to save settings';
-        alert(msg);
+        const msg = err1.error || err2.error || 'Failed to save settings.';
+        await dialog.alert({ title: 'Settings not saved', message: msg, tone: 'error' });
       }
     } catch {
-      alert('Network error saving settings');
+      await dialog.alert({ title: 'Settings not saved', message: 'Network error. Check your connection and try again.', tone: 'error' });
     } finally {
       setSaving(false);
     }

@@ -8,6 +8,7 @@ import { resolveCategoryImage } from '@/lib/catalog/category-images';
 import { Plus, Edit2, Trash2, Search, Upload, X as XIcon, ImageOff } from 'lucide-react';
 import styles from '../admin.module.css';
 import Pagination from '../components/Pagination';
+import { useDialog } from '@/components/Dialog/DialogProvider';
 
 /** Small preview of whatever image a category currently resolves to. */
 function CategoryThumb({ category, size = 44 }: { category: Partial<Category>; size?: number }) {
@@ -46,6 +47,7 @@ function CategoryThumb({ category, size = 44 }: { category: Partial<Category>; s
 }
 
 export default function AdminCategoriesPage() {
+  const dialog = useDialog();
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -185,12 +187,19 @@ export default function AdminCategoriesPage() {
       setEditingCat(null);
       await loadCategories();
     } else {
-      alert('Failed to save category');
+      const data = await res.json().catch(() => null);
+      await dialog.alert({ title: 'Category not saved', message: data?.error || 'Failed to save the category.', tone: 'error' });
     }
   };
 
   const handleDelete = async (category: Category) => {
-    if (!confirm(`Delete the "${category.name}" category? This cannot be undone.`)) return;
+    const confirmed = await dialog.confirm({
+      title: `Delete ${category.name}?`,
+      message: 'The category will be removed permanently. This cannot be undone.',
+      confirmLabel: 'Delete category',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
 
     const res = await fetch(`/api/admin/categories?id=${encodeURIComponent(category.id)}`, {
       method: 'DELETE',
@@ -200,7 +209,7 @@ export default function AdminCategoriesPage() {
       await loadCategories();
     } else {
       const data = await res.json().catch(() => null);
-      alert(data?.error || 'Failed to delete category');
+      await dialog.alert({ title: 'Category not deleted', message: data?.error || 'Failed to delete the category.', tone: 'error' });
     }
   };
 

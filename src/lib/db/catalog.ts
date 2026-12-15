@@ -1,6 +1,6 @@
 import { listDocs } from './store';
 import { isSupabaseConfigured } from '../supabase/admin';
-import { interleaveByCategory } from './product-order';
+import { orderQuoteProducts, type QuoteSort } from './product-order';
 import { unstable_cache } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 import {
@@ -78,16 +78,58 @@ const getCachedCatalogCollections = unstable_cache(
   { tags: ['catalog'], revalidate: CATALOG_COLLECTIONS_REVALIDATE_SECONDS }
 );
 
+/**
+ * Ids of brands the admin has hidden (Brands → Hide) and of categories set
+ * inactive (Categories → Active off). Customers never see or quote products of
+ * either. Cached under `catalog`, which every brand and category save
+ * revalidates. Throws on failure (errors are never cached).
+ */
+const getCachedHiddenCatalogIds = unstable_cache(
+  async (): Promise<{ brands: string[]; categories: string[] }> => {
+    const [brands, categories] = await Promise.all([
+      listDocs<Brand>('brands'),
+      listDocs<Category>('categories'),
+    ]);
+    return {
+      brands: brands.filter((brand) => brand.isActive === false).map((brand) => brand.id),
+      categories: categories.filter((category) => category.isActive === false).map((category) => category.id),
+    };
+  },
+  ['hidden-catalog-ids'],
+  { tags: ['catalog'], revalidate: CATALOG_COLLECTIONS_REVALIDATE_SECONDS }
+);
+
+/**
+ * Test for "customers may see this product as far as its brand and category
+ * go": the brand is not hidden and the category is active. (Each product's own
+ * isActive / isPublished flags are checked separately.) If the lists cannot be
+ * read, nothing is hidden: the catalog stays up rather than going empty.
+ */
+export async function getBrandVisibilityFilter(): Promise<
+  (product: Pick<Product, 'brandId' | 'categoryId'>) => boolean
+> {
+  const hidden = await getCachedHiddenCatalogIds().catch((error) => {
+    unstable_rethrow(error);
+    console.warn('Could not load hidden brands/categories; showing everything:', error);
+    return { brands: [] as string[], categories: [] as string[] };
+  });
+  if (hidden.brands.length === 0 && hidden.categories.length === 0) return () => true;
+  const hiddenBrands = new Set(hidden.brands);
+  const hiddenCategories = new Set(hidden.categories);
+  return (product) => !hiddenBrands.has(product.brandId) && !hiddenCategories.has(product.categoryId);
+}
+
 async function loadCatalogSnapshot(): Promise<CatalogSnapshot> {
-  const [collections, allProducts, taxSettings, companySettings, quoteSettings] = await Promise.all([
+  const [collections, allProducts, taxSettings, companySettings, quoteSettings, brandVisible] = await Promise.all([
     getCachedCatalogCollections(),
     getCachedProducts(),
     getTaxSettings(),
     getCompanySettings(),
     getQuoteSettings(),
+    getBrandVisibilityFilter(),
   ]);
 
-  const published = allProducts.filter((product) => product.isPublished === true);
+  const published = allProducts.filter((product) => product.isPublished === true && brandVisible(product));
   const products = published.filter(
     (product) => product.isActive && product.pricing.priceSet !== false && product.pricing.pricePaise > 0
   );
@@ -171,6 +213,18 @@ export interface QuoteCatalogMetadata {
   services: ServiceItem[];
 }
 
+/** Products customers can see, per category id. */
+async function countCustomerVisibleProducts(): Promise<Map<string, number>> {
+  const [products, visible] = await Promise.all([getCachedProducts(), getBrandVisibilityFilter()]);
+  const counts = new Map<string, number>();
+  for (const product of products) {
+    if (product.isActive === true && product.isPublished === true && visible(product)) {
+      counts.set(product.categoryId, (counts.get(product.categoryId) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
 async function loadQuoteCatalogMetadata(): Promise<QuoteCatalogMetadata> {
   const taxSettings = await getTaxSettings();
   const empty = { categories: [], attributes: [], rules: [], taxSettings, services: [] };
@@ -186,7 +240,21 @@ async function loadQuoteCatalogMetadata(): Promise<QuoteCatalogMetadata> {
       listDocs<CompatibilityRule>('compatibility_rules', active),
       listDocs<ServiceItem>('services', active),
     ]);
-    return { categories, attributes, rules, services, taxSettings };
+
+    // The sidebar lists only categories with something to show. The stored
+    // productCount counts every product, including unpublished, switched-off and
+    // hidden-brand ones, so a category could appear and then show nothing. Count
+    // what customers can actually see instead (from the cached shards).
+    const visibleCounts = await countCustomerVisibleProducts().catch((error) => {
+      unstable_rethrow(error);
+      console.warn('Could not count visible products; using stored counts:', error);
+      return null;
+    });
+    const withCounts = visibleCounts
+      ? categories.map((category) => ({ ...category, productCount: visibleCounts.get(category.id) ?? 0 }))
+      : categories;
+
+    return { categories: withCounts, attributes, rules, services, taxSettings };
   } catch (error) {
     unstable_rethrow(error);
     console.warn('Error loading quote catalog metadata:', error);
@@ -197,7 +265,13 @@ async function loadQuoteCatalogMetadata(): Promise<QuoteCatalogMetadata> {
 const getCachedQuoteCatalogMetadata = unstable_cache(
   loadQuoteCatalogMetadata,
   ['quote-catalog-metadata'],
-  { tags: ['catalog'], revalidate: 3600 }
+  {
+    // Product writes refresh it too (every product invalidation clears
+    // `products:all-categories`, or `products` when unsure), so the sidebar's
+    // category list follows products being added, published or removed.
+    tags: ['catalog', PRODUCT_CACHE_TAGS.all, PRODUCT_CACHE_TAGS.allCategories],
+    revalidate: 3600,
+  }
 );
 
 export interface CompatConfig {
@@ -238,19 +312,27 @@ async function loadQuoteProductPage(
   page: number,
   pageSize: number,
   category: string,
-  stock: string
+  stock: string,
+  sort: QuoteSort = 'random',
+  seed?: number,
+  brand = 'all'
 ): Promise<QuoteProductPage> {
-  const source = await getCachedProducts(category !== 'all' ? category : undefined);
+  const [source, brandVisible] = await Promise.all([
+    getCachedProducts(category !== 'all' ? category : undefined),
+    getBrandVisibilityFilter(),
+  ]);
   const matching = source.filter(
     (product) =>
       product.isActive === true &&
       product.isPublished === true &&
+      brandVisible(product) &&
+      (brand === 'all' || product.brandId === brand) &&
       (stock === 'all' || product.stock?.status === stock)
   );
 
-  // Browsing everything: mix the categories together. Within one category the
-  // catalog's own order is the useful one, so leave it alone.
-  const ordered = category === 'all' ? interleaveByCategory(matching) : matching;
+  // Sorted over the whole list, then paged. Browsing everything in the default
+  // order mixes the categories together.
+  const ordered = orderQuoteProducts(matching, sort, { seed, mixCategories: category === 'all' });
 
   const products: Product[] = ordered
     .slice((page - 1) * pageSize, page * pageSize)
@@ -262,6 +344,56 @@ async function loadQuoteProductPage(
   return { products, total: matching.length };
 }
 
+export interface QuoteBrandOption {
+  id: string;
+  name: string;
+  /** Products of this brand customers can see in the category. */
+  count: number;
+}
+
+/** "ant-esports" -> "Ant Esports", for brands with no brand document. */
+function brandLabelFromId(id: string): string {
+  return id.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+async function loadQuoteCategoryBrands(category: string): Promise<QuoteBrandOption[]> {
+  const [source, brandVisible, collections] = await Promise.all([
+    getCachedProducts(category),
+    getBrandVisibilityFilter(),
+    getCachedCatalogCollections().catch((error) => {
+      unstable_rethrow(error);
+      return null;
+    }),
+  ]);
+  const brandNames = new Map((collections?.brands ?? []).map((b) => [b.id, b.name]));
+
+  const byId = new Map<string, QuoteBrandOption>();
+  for (const product of source) {
+    if (product.isActive !== true || product.isPublished !== true || !product.brandId || !brandVisible(product)) continue;
+    const entry = byId.get(product.brandId);
+    if (entry) entry.count++;
+    else {
+      byId.set(product.brandId, {
+        id: product.brandId,
+        name: brandNames.get(product.brandId) || product.brandName || brandLabelFromId(product.brandId),
+        count: 1,
+      });
+    }
+  }
+  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * The brands with products customers can see in one category, for the quote
+ * page's brand dropdown. Cached with the category's products and the brand list.
+ */
+export function getQuoteCategoryBrands(category: string): Promise<QuoteBrandOption[]> {
+  return unstable_cache(() => loadQuoteCategoryBrands(category), ['quote-category-brands', category], {
+    tags: ['catalog', PRODUCT_CACHE_TAGS.all, PRODUCT_CACHE_TAGS.category(category)],
+    revalidate: 3600,
+  })();
+}
+
 /**
  * Current copies of specific products, so a cart restored from the session can
  * be repriced. Same cached source and filters as the catalog pages, so the cart
@@ -269,24 +401,242 @@ async function loadQuoteProductPage(
  */
 export async function getQuoteProductsByIds(ids: string[]): Promise<Product[]> {
   const wanted = new Set(ids);
-  const source = await getCachedProducts();
+  const [source, brandVisible] = await Promise.all([getCachedProducts(), getBrandVisibilityFilter()]);
   return source
-    .filter((product) => wanted.has(product.id) && product.isActive === true && product.isPublished === true)
+    .filter(
+      (product) =>
+        wanted.has(product.id) && product.isActive === true && product.isPublished === true && brandVisible(product)
+    )
     .map((product) => ({
       ...product,
       warrantyMonths: product.warrantyMonths > 0 ? product.warrantyMonths : 12,
     }));
 }
 
+// ---------------------------------------------------------------------------
+// Customer search
+// ---------------------------------------------------------------------------
+
+/** Words customers use interchangeably. Each group matches any of its members. */
+const SEARCH_SYNONYM_GROUPS: string[][] = [
+  ['ram', 'memory', 'dimm', 'sodimm'],
+  ['gpu', 'graphics', 'graphic', 'vga', 'video'],
+  ['cpu', 'processor', 'proccessor', 'processer'],
+  ['psu', 'smps', 'power'],
+  ['cabinet', 'case', 'chassis'],
+  ['motherboard', 'mobo', 'mainboard', 'board'],
+  ['hdd', 'harddisk', 'harddrive'],
+  ['nvme', 'm2'],
+  ['monitor', 'display', 'screen'],
+  ['cooler', 'cooling'],
+  ['fan', 'fans'],
+  ['charger', 'adapter', 'adaptor'],
+  ['keyboard', 'kb'],
+  ['mouse', 'mice'],
+  ['wifi', 'wireless', 'wlan'],
+];
+
+const SYNONYMS = new Map<string, string[]>();
+for (const group of SEARCH_SYNONYM_GROUPS) {
+  for (const word of group) SYNONYMS.set(word, group);
+}
+
+/** Lowercase, with punctuation turned into spaces ("M.2-2280" -> "m 2 2280"). */
+function normalizeSearchText(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+/**
+ * The typed words. Punctuation inside a word is dropped rather than splitting
+ * it, so "M.2" stays one word ("m2") and "DDR-5" becomes "ddr5".
+ */
+function searchTokens(query: string): string[] {
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .map((word) => word.replace(/[^a-z0-9]+/g, ''))
+    .filter(Boolean)
+    .slice(0, 8);
+}
+
+interface SearchVariant {
+  text: string;
+  /** Typed words may match the start of a word ("sams" finds Samsung); synonyms must match whole words. */
+  prefix: boolean;
+}
+
+/** Every spelling one typed word may appear as in a product's text. */
+function searchVariants(token: string): SearchVariant[] {
+  const variants = new Map<string, boolean>([[token, true]]);
+  // "ssds" -> "ssd", "fans" -> "fan"
+  if (token.length > 3 && token.endsWith('s')) variants.set(token.slice(0, -1), true);
+  for (const base of [...variants.keys()]) {
+    for (const synonym of SYNONYMS.get(base) ?? []) {
+      if (!variants.has(synonym)) variants.set(synonym, false);
+    }
+  }
+  return [...variants].map(([text, prefix]) => ({ text, prefix }));
+}
+
+interface SearchIndexEntry {
+  /**
+   * Space-separated searchable words, with a space at both ends. Holds each
+   * word split at punctuation ("m", "2", "2280"), each word with punctuation
+   * removed ("m22280"), and each neighbouring pair joined ("1 tb" -> "1tb"),
+   * so customers find a product however they space or punctuate a size.
+   */
+  words: string;
+}
+
+function variantMatches(words: string, variant: SearchVariant): boolean {
+  return words.includes(variant.prefix ? ` ${variant.text}` : ` ${variant.text} `);
+}
+
+function buildSearchEntry(
+  product: Product,
+  categoryNames: Map<string, string>,
+  brandNames: Map<string, string>
+): SearchIndexEntry {
+  const specValues = Object.values(product.specs ?? {}).flatMap((value) =>
+    Array.isArray(value) ? value.map(String) : typeof value === 'boolean' ? [] : [String(value)]
+  );
+  const raw = [
+    product.name,
+    product.sku,
+    product.brandName,
+    brandNames.get(product.brandId),
+    product.brandId,
+    categoryNames.get(product.categoryId),
+    product.categoryId,
+    product.condition,
+    product.description,
+    ...(product.searchKeywords ?? []),
+    ...specValues,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return { words: buildWordIndex(raw) };
+}
+
+/** See SearchIndexEntry.words. */
+function buildWordIndex(text: string): string {
+  const lower = text.toLowerCase();
+  const split = normalizeSearchText(lower).split(' ').filter(Boolean);
+  const unpunctuated = lower
+    .split(/\s+/)
+    .map((word) => word.replace(/[^a-z0-9]+/g, ''))
+    .filter(Boolean);
+  const pairs = split.slice(1).map((word, i) => split[i] + word);
+  return ` ${[...new Set([...split, ...unpunctuated, ...pairs])].join(' ')} `;
+}
+
+/**
+ * True when every typed word is found, in any order. A typed word matches
+ * the start of a word in the product text, so "ram" does not match "program".
+ */
+function matchesSearch(entry: SearchIndexEntry, tokens: string[]): boolean {
+  return tokens.every((token) => searchVariants(token).some((variant) => variantMatches(entry.words, variant)));
+}
+
+export interface QuoteSearchPage extends QuoteProductPage {
+  /** True when nothing matched in the chosen category, so all categories were searched. */
+  searchedAllCategories: boolean;
+}
+
+/**
+ * One page of products matching a customer's search. Not stored in the page
+ * cache (search text is unbounded); it works from the cached product shards
+ * and catalog collections, so it does not read the database when they are warm.
+ */
+export async function searchQuoteProducts(
+  search: string,
+  page: number,
+  pageSize: number,
+  category: string,
+  stock: string,
+  sort: QuoteSort = 'random',
+  brand = 'all'
+): Promise<QuoteSearchPage> {
+  const tokens = searchTokens(search);
+
+  const collections = await getCachedCatalogCollections().catch((error) => {
+    unstable_rethrow(error);
+    console.warn('Search: catalog collections unavailable:', error);
+    return null;
+  });
+  const categoryNames = new Map((collections?.categories ?? []).map((c) => [c.id, c.name]));
+  const brandNames = new Map((collections?.brands ?? []).map((b) => [b.id, b.name]));
+  const brandVisible = await getBrandVisibilityFilter();
+
+  const find = async (categoryId: string) => {
+    const source = await getCachedProducts(categoryId !== 'all' ? categoryId : undefined);
+    return source.filter(
+      (product) =>
+        product.isActive === true &&
+        product.isPublished === true &&
+        brandVisible(product) &&
+        (brand === 'all' || product.brandId === brand) &&
+        (stock === 'all' || product.stock?.status === stock) &&
+        (tokens.length === 0 || matchesSearch(buildSearchEntry(product, categoryNames, brandNames), tokens))
+    );
+  };
+
+  let matching = await find(category);
+  let searchedAllCategories = false;
+  // A customer who picked a brand narrowed the list on purpose: no fallback then.
+  if (matching.length === 0 && category !== 'all' && brand === 'all' && tokens.length > 0) {
+    matching = await find('all');
+    searchedAllCategories = true;
+  }
+
+  // With no sort chosen, results go by relevance: products whose name holds the
+  // words come before ones matched only by specs or description (the sort is
+  // stable, so catalog order is kept within each). A chosen sort wins.
+  const nameHits = (product: Product) => {
+    const name = buildWordIndex(product.name ?? '');
+    return tokens.filter((token) => searchVariants(token).some((variant) => variantMatches(name, variant))).length;
+  };
+  const ranked =
+    sort !== 'random'
+      ? orderQuoteProducts(matching, sort, { mixCategories: false })
+      : matching
+          .map((product) => ({ product, score: nameHits(product) }))
+          .sort((a, b) => b.score - a.score)
+          .map(({ product }) => product);
+
+  const products = ranked.slice((page - 1) * pageSize, page * pageSize).map((product) => ({
+    ...product,
+    warrantyMonths: product.warrantyMonths > 0 ? product.warrantyMonths : 12,
+  }));
+
+  return { products, total: matching.length, searchedAllCategories };
+}
+
 export function getQuoteProductPage(
   page: number,
   pageSize: number,
   category: string,
-  stock: string
+  stock: string,
+  {
+    sort = 'random',
+    seed,
+    brand = 'all',
+  }: {
+    sort?: QuoteSort;
+    seed?: number;
+    /** A brand id the caller has checked against getQuoteCategoryBrands(category), or 'all'. */
+    brand?: string;
+  } = {}
 ): Promise<QuoteProductPage> {
+  // A visitor's shuffle is not stored in the page cache: seeds are unbounded and
+  // each would add its own entries. It is built from the cached product shards,
+  // so it still does not read the database when they are warm.
+  if (sort === 'random' && seed !== undefined) {
+    return loadQuoteProductPage(page, pageSize, category, stock, sort, seed, brand);
+  }
   return unstable_cache(
-    () => loadQuoteProductPage(page, pageSize, category, stock),
-    ['quote-products', String(page), String(pageSize), category, stock],
+    () => loadQuoteProductPage(page, pageSize, category, stock, sort, undefined, brand),
+    ['quote-products', String(page), String(pageSize), category, stock, sort, brand],
     {
       tags: [
         'catalog',

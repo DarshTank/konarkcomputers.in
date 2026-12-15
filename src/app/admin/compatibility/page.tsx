@@ -5,8 +5,10 @@ import type { CompatibilityRule, Category } from '@/lib/db/types';
 import { Plus, Trash2, Search, Edit2 } from 'lucide-react';
 import styles from '../admin.module.css';
 import Pagination from '../components/Pagination';
+import { useDialog } from '@/components/Dialog/DialogProvider';
 
 export default function AdminCompatibilityPage() {
+  const dialog = useDialog();
   const [rules, setRules] = useState<CompatibilityRule[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -70,7 +72,8 @@ export default function AdminCompatibilityPage() {
       setEditingRuleId(null);
       await loadData();
     } else {
-      alert('Failed to save compatibility rule.');
+      const data = await res.json().catch(() => null);
+      await dialog.alert({ title: 'Rule not saved', message: data?.error || 'Failed to save the compatibility rule.', tone: 'error' });
     }
   };
 
@@ -100,9 +103,20 @@ export default function AdminCompatibilityPage() {
   };
 
   const handleDeleteRule = async (id: string) => {
-    if (!confirm('Delete this compatibility rule?')) return;
-    await fetch(`/api/admin/compatibility?id=${id}`, { method: 'DELETE' });
-    setRules((prev) => prev.filter((r) => r.id !== id));
+    const confirmed = await dialog.confirm({
+      title: 'Delete this rule?',
+      message: 'The compatibility rule will be removed permanently and no longer checked in quotations.',
+      confirmLabel: 'Delete rule',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+    const res = await fetch(`/api/admin/compatibility?id=${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => null);
+    if (res?.ok) {
+      setRules((prev) => prev.filter((r) => r.id !== id));
+    } else {
+      const data = await res?.json().catch(() => null);
+      await dialog.alert({ title: 'Rule not deleted', message: data?.error || 'Failed to delete the rule.', tone: 'error' });
+    }
   };
 
   const filteredRules = useMemo(() => {

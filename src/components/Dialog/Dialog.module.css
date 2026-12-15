@@ -1,0 +1,183 @@
+/* Themed confirm / alert dialog. Same look as the quote page's
+   "Switch to this PC?" dialog: blurred overlay, rounded card, round icon
+   badge, display-font title and pill buttons. */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000; /* above admin modals (1000), so a confirm can open over one */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: rgba(15, 15, 26, 0.7);
+  backdrop-filter: blur(4px);
+  animation: fadeIn 0.18s ease-out;
+}
+
+.dialog {
+  width: 100%;
+  max-width: 440px;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: clamp(1.5rem, 4vw, 2.25rem);
+  border-radius: var(--radius-xl);
+  background: var(--color-white);
+  box-shadow: var(--shadow-xl);
+  text-align: center;
+  animation: popIn 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: var(--space-4);
+  border-radius: 50%;
+}
+
+.icon_danger,
+.icon_error {
+  color: #dc2626;
+  background: #fef2f2;
+}
+
+.icon_warning {
+  color: var(--color-accent);
+  background: var(--color-accent-muted);
+}
+
+.icon_info {
+  color: var(--color-teal);
+  background: rgba(15, 150, 156, 0.1);
+}
+
+.icon_success {
+  color: #16a34a;
+  background: #f0fdf4;
+}
+
+.title {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  line-height: 1.25;
+  color: var(--color-dark);
+}
+
+.text {
+  margin: 0 auto var(--space-6);
+  max-width: 38ch;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+  white-space: pre-line; /* keep \n line breaks from messages */
+  overflow-wrap: anywhere;
+}
+
+.text strong {
+  color: var(--color-dark);
+}
+
+.actions {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.cancelButton,
+.confirmButton {
+  display: inline-flex;
+  flex: 1;
+  max-width: 220px;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 46px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-full);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, transform 0.2s, box-shadow 0.2s;
+}
+
+.cancelButton {
+  border: 1px solid var(--color-border);
+  color: var(--color-dark);
+  background: var(--color-white);
+}
+
+.cancelButton:hover {
+  border-color: var(--color-dark);
+}
+
+.confirmButton {
+  border: 1px solid var(--color-teal);
+  color: var(--color-white);
+  background: var(--color-teal);
+}
+
+.confirmButton:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 15, 26, 0.15);
+}
+
+.confirm_info,
+.confirm_success,
+.confirm_warning {
+  border-color: var(--color-teal);
+  background: var(--color-teal);
+}
+
+.confirm_info:hover,
+.confirm_success:hover,
+.confirm_warning:hover {
+  background: var(--color-teal-hover);
+}
+
+.confirm_danger,
+.confirm_error {
+  border-color: #dc2626;
+  background: #dc2626;
+}
+
+.confirm_danger:hover,
+.confirm_error:hover {
+  background: #b91c1c;
+}
+
+.cancelButton:focus-visible,
+.confirmButton:focus-visible {
+  outline: 2px solid var(--color-teal);
+  outline-offset: 2px;
+}
+
+@media (max-width: 420px) {
+  .actions {
+    flex-direction: column-reverse;
+  }
+
+  .cancelButton,
+  .confirmButton {
+    max-width: none;
+  }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+}
+
+@keyframes popIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay,
+  .dialog {
+    animation: none;
+  }
+}

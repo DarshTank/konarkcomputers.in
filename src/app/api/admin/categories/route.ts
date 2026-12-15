@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidateTag } from 'next/cache';
-import { appendAudit, countDocs, deleteDoc, listDocs, mergeDoc, putDoc } from '@/lib/db/store';
+import { appendAudit, countDocs, deleteDoc, getDoc, listDocs, mergeDoc, putDoc } from '@/lib/db/store';
 import { readFailureResponse, writeFailureResponse } from '@/lib/db/responses';
 import { verifyAdminRequest, unauthorizedResponse } from '@/lib/auth/admin';
 import { categoryInputSchema, categoryUpdateSchema } from '@/lib/db/schemas';
@@ -27,6 +27,13 @@ export async function POST(request: NextRequest) {
     }
 
     const newId = body.id || parsed.data.slug;
+    // Adding must never silently replace an existing category and its settings.
+    if (await getDoc<Category>('categories', newId)) {
+      return NextResponse.json(
+        { error: `A category with the slug "${newId}" already exists. Edit that category instead.` },
+        { status: 409 }
+      );
+    }
     const nowSec = Math.floor(Date.now() / 1000);
     // `image: null` is how the client clears an image; a new category simply has
     // none, so drop the key rather than storing a null.
@@ -81,6 +88,10 @@ export async function PUT(request: NextRequest) {
     };
 
     try {
+      // mergeDoc would otherwise create a half-empty category for an unknown id.
+      if (!(await getDoc<Category>('categories', id))) {
+        return NextResponse.json({ error: 'Category not found' }, { status: 404 });
+      }
       // An explicit null means "remove the image": delete the key, don't store null.
       await mergeDoc('categories', id, update, { remove: image === null ? ['image'] : [] });
     } catch (error) {

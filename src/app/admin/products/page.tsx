@@ -13,13 +13,16 @@ import {
   Trash2,
   Check,
   X,
+  RefreshCw,
 } from 'lucide-react';
 import styles from '../admin.module.css';
 import Pagination from '../components/Pagination';
+import { useDialog } from '@/components/Dialog/DialogProvider';
 
 type CategoryWithProductCount = Category & { productCount?: number };
 
 export default function AdminProductsPage() {
+  const dialog = useDialog();
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryWithProductCount[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
@@ -141,16 +144,39 @@ export default function AdminProductsPage() {
   );
 
   const handleBulk = async (operation: 'activate' | 'deactivate' | 'publish' | 'unpublish' | 'delete') => {
-    if (!selectedIds.length || (operation === 'delete' && !confirm('Delete selected products?'))) return;
+    if (!selectedIds.length) return;
+    if (operation === 'delete') {
+      const count = selectedIds.length;
+      const confirmed = await dialog.confirm({
+        title: `Delete ${count} product${count === 1 ? '' : 's'}?`,
+        message: 'The selected products will be removed permanently. This cannot be undone.',
+        confirmLabel: 'Delete products',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+    }
     const res = await fetch('/api/admin/products', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'bulk', operation, ids: selectedIds }) });
     if (res.ok) { setSelectedIds([]); await loadData(); }
+    else {
+      const data = await res.json().catch(() => ({}));
+      await dialog.alert({ title: `Bulk ${operation} failed`, message: data.error, tone: 'error' });
+    }
   };
 
   const handleImportCSV = async (file: File) => {
     const csv = await file.text();
     const res = await fetch('/api/admin/products', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'import', csv }) });
-    const data = await res.json();
-    if (!res.ok) alert(data.error || 'CSV import failed'); else await loadData();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      await dialog.alert({ title: 'CSV import failed', message: data.error, tone: 'error' });
+      return;
+    }
+    await loadData();
+    await dialog.alert({
+      title: 'CSV imported',
+      message: `${data.imported ?? 0} product row${data.imported === 1 ? '' : 's'} imported.`,
+      tone: 'success',
+    });
   };
 
   // Quick Price Save
@@ -175,9 +201,12 @@ export default function AdminProductsPage() {
           )
         );
         setQuickEditId(null);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        await dialog.alert({ title: 'Price not updated', message: data.error || 'Failed to update the price.', tone: 'error' });
       }
     } catch (e) {
-      alert('Failed to update price');
+      await dialog.alert({ title: 'Price not updated', message: 'Check your connection and try again.', tone: 'error' });
     }
   };
 
@@ -198,11 +227,25 @@ export default function AdminProductsPage() {
 
   // Delete Product
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this product?')) return;
+    const name = products.find((p) => p.id === id)?.name;
+    const confirmed = await dialog.confirm({
+      title: 'Delete this product?',
+      message: `${name ? `"${name}" will be` : 'The product will be'} removed permanently. This cannot be undone.`,
+      confirmLabel: 'Delete product',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     try {
-      await fetch(`/api/admin/products?id=${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/admin/products?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        await dialog.alert({ title: 'Product not deleted', message: data.error || 'Failed to delete the product.', tone: 'error' });
+        return;
+      }
       setProducts((prev) => prev.filter((p) => p.id !== id));
-    } catch {}
+    } catch {
+      await dialog.alert({ title: 'Product not deleted', message: 'Check your connection and try again.', tone: 'error' });
+    }
   };
 
   // Duplicate Product
@@ -347,13 +390,35 @@ export default function AdminProductsPage() {
         setEditingProduct(null);
         await loadData();
       } else {
-        const data = await res.json();
-        alert(data.error || 'Failed to save product');
+        const data = await res.json().catch(() => ({}));
+        await dialog.alert({ title: 'Product not saved', message: data.error || 'Failed to save the product.', tone: 'error' });
       }
     } catch (err: any) {
-      alert(err.message || 'Save error');
+      await dialog.alert({ title: 'Product not saved', message: err.message || 'Check your connection and try again.', tone: 'error' });
     } finally {
       setSaving(false);
+    }
+  };
+
+  // Clear the site's cached catalog so changes made directly in the database
+  // (scripts, Supabase dashboard) show up now instead of within 24 hours.
+  const [clearingCache, setClearingCache] = useState(false);
+  const handleClearCache = async () => {
+    setClearingCache(true);
+    try {
+      const res = await fetch('/api/admin/cache', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not clear the cache');
+      await loadData();
+      await dialog.alert({
+        title: 'Cache cleared',
+        message: 'The website now shows the latest products, brands and categories.',
+        tone: 'success',
+      });
+    } catch (err: any) {
+      await dialog.alert({ title: 'Cache not cleared', message: err.message || 'Could not clear the cache.', tone: 'error' });
+    } finally {
+      setClearingCache(false);
     }
   };
 
@@ -412,6 +477,16 @@ export default function AdminProductsPage() {
           )}
         </div>
         <div style={{ display: 'flex', gap: '8px' }}>
+          <button
+            type="button"
+            onClick={handleClearCache}
+            disabled={clearingCache}
+            className={styles.btnSecondary}
+            title="Make the website show the latest database data now (use after editing the database directly)"
+          >
+            <RefreshCw size={14} />
+            {clearingCache ? 'Clearing…' : 'Clear Cache'}
+          </button>
           <button type="button" onClick={handleExportCSV} className={styles.btnSecondary}>
             <Download size={14} />
             Export CSV
@@ -424,7 +499,7 @@ export default function AdminProductsPage() {
                 name: '',
                 slug: '',
                 categoryId: categories[0]?.id || 'ram',
-                brandId: brands[0]?.id || 'crucial',
+                brandId: brands.find((b) => b.isActive !== false)?.id || 'crucial',
                 description: '',
                 specs: {},
                 compat: {},
@@ -438,6 +513,7 @@ export default function AdminProductsPage() {
                 },
                 stock: { status: 'in_stock', qty: 10 },
                 isActive: true,
+                isPublished: true,
                 searchKeywords: [],
                 images: [],
               });
@@ -462,6 +538,8 @@ export default function AdminProductsPage() {
               {selectedIds.length > 0 && <>
                 <button type="button" className={styles.btnSecondary} onClick={() => handleBulk('activate')}>Activate selected</button>
                 <button type="button" className={styles.btnSecondary} onClick={() => handleBulk('deactivate')}>Deactivate selected</button>
+                <button type="button" className={styles.btnSecondary} onClick={() => handleBulk('publish')}>Publish selected</button>
+                <button type="button" className={styles.btnSecondary} onClick={() => handleBulk('unpublish')}>Unpublish selected</button>
                 <button type="button" className={styles.btnSecondary} onClick={() => handleBulk('delete')}>Delete selected</button>
               </>}
               <div className={styles.searchInputWrapper}>
@@ -599,6 +677,12 @@ export default function AdminProductsPage() {
                         >
                           {p.isActive ? 'Active' : 'Inactive'}
                         </button>
+                        <div
+                          title={p.isPublished ? 'Shown on the quote page' : 'Hidden from the quote page: select it and use "Publish selected"'}
+                          style={{ fontSize: '0.65rem', marginTop: '4px', color: p.isPublished ? '#166534' : '#b45309' }}
+                        >
+                          {p.isPublished ? 'Published' : 'Not published'}
+                        </div>
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: '4px' }}>
@@ -724,9 +808,12 @@ export default function AdminProductsPage() {
                     }
                     className={styles.formInput}
                   >
-                    {brands.map((b) => (
+                    {/* Hidden brands cannot be chosen; a product already on one keeps it, marked. */}
+                    {brands
+                      .filter((b) => b.isActive !== false || b.id === editingProduct.brandId)
+                      .map((b) => (
                       <option key={b.id} value={b.id}>
-                        {b.name}
+                        {b.name}{b.isActive === false ? ' (hidden)' : ''}
                       </option>
                     ))}
                   </select>
@@ -852,6 +939,37 @@ export default function AdminProductsPage() {
                     <option value="compatible">Compatible Grade A</option>
                     <option value="refurbished">Refurbished</option>
                   </select>
+                </div>
+
+                <div className={styles.formGroup}>
+                  <label className={styles.formLabel}>Quote Page</label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '38px' }}>
+                    <input
+                      type="checkbox"
+                      checked={editingProduct.isPublished === true}
+                      onChange={(e) =>
+                        setEditingProduct({ ...editingProduct, isPublished: e.target.checked })
+                      }
+                    />
+                    Show on the quote page
+                  </label>
+                </div>
+
+                <div className={styles.formGroup}>
+                  <label className={styles.formLabel}>Suggested PC builds</label>
+                  <label
+                    style={{ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '38px' }}
+                    title="When ticked, the build suggester may pick this part if it is published, in stock, compatible and fits the budget."
+                  >
+                    <input
+                      type="checkbox"
+                      checked={editingProduct.buildEligibleOverride !== false}
+                      onChange={(e) =>
+                        setEditingProduct({ ...editingProduct, buildEligibleOverride: e.target.checked })
+                      }
+                    />
+                    Use in suggested builds
+                  </label>
                 </div>
               </div>
 

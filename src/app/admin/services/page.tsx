@@ -3,11 +3,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import type { ServiceItem } from '@/lib/db/types';
 import { formatPaise, rupeesToPaise } from '@/lib/pricing/calculator';
-import { Plus, Edit2, Search } from 'lucide-react';
+import { Plus, Edit2, Search, Trash2 } from 'lucide-react';
 import styles from '../admin.module.css';
 import Pagination from '../components/Pagination';
+import { useDialog } from '@/components/Dialog/DialogProvider';
 
 export default function AdminServicesPage() {
+  const dialog = useDialog();
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -52,16 +54,53 @@ export default function AdminServicesPage() {
     e.preventDefault();
     if (!editingSrv) return;
 
-    const res = await fetch('/api/admin/services', {
-      method: editingSrv.id && services.some((s) => s.id === editingSrv.id) ? 'PUT' : 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(editingSrv),
-    });
-
-    if (res.ok) {
+    const isEdit = Boolean(editingSrv.id && services.some((s) => s.id === editingSrv.id));
+    // Only the editable fields are sent (not createdAt/updatedAt).
+    const { id, name, sacCode, pricePaise, priceIncludesGst, gstRateBps, isActive, autoAddToBuilds } = editingSrv;
+    const body = { ...(isEdit ? { id } : {}), name, sacCode, pricePaise, priceIncludesGst, gstRateBps, isActive, autoAddToBuilds };
+    try {
+      const res = await fetch('/api/admin/services', {
+        method: isEdit ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        const fieldErrors = data?.details?.fieldErrors as Record<string, string[]> | undefined;
+        const first = fieldErrors && Object.entries(fieldErrors).find(([, m]) => m?.length);
+        await dialog.alert({
+          title: 'Service not saved',
+          message: first ? `${first[0]}: ${first[1][0]}` : data?.error || 'Failed to save the service.',
+          tone: 'error',
+        });
+        return;
+      }
       setIsModalOpen(false);
       setEditingSrv(null);
       await loadServices();
+    } catch {
+      await dialog.alert({ title: 'Service not saved', message: 'Check your connection and try again.', tone: 'error' });
+    }
+  };
+
+  const handleDelete = async (service: ServiceItem) => {
+    const confirmed = await dialog.confirm({
+      title: `Delete ${service.name}?`,
+      message: 'The service will be removed permanently and no longer added to quotations. Quotations already issued are not affected.',
+      confirmLabel: 'Delete service',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+    try {
+      const res = await fetch(`/api/admin/services?id=${encodeURIComponent(service.id)}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        await dialog.alert({ title: 'Service not deleted', message: data?.error || 'Failed to delete the service.', tone: 'error' });
+        return;
+      }
+      setServices((prev) => prev.filter((s) => s.id !== service.id));
+    } catch {
+      await dialog.alert({ title: 'Service not deleted', message: 'Check your connection and try again.', tone: 'error' });
     }
   };
 
@@ -156,17 +195,29 @@ export default function AdminServicesPage() {
                         </span>
                       </td>
                       <td>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingSrv(s);
-                            setIsModalOpen(true);
-                          }}
-                          className={styles.actionBtn}
-                        >
-                          <Edit2 size={14} />
-                          Edit
-                        </button>
+                        <div style={{ display: 'flex', gap: '4px' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingSrv(s);
+                              setIsModalOpen(true);
+                            }}
+                            className={styles.actionBtn}
+                          >
+                            <Edit2 size={14} />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(s)}
+                            className={styles.actionBtn}
+                            title="Delete"
+                            aria-label={`Delete ${s.name}`}
+                            style={{ color: '#dc2626' }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -238,7 +289,7 @@ export default function AdminServicesPage() {
                 <div>
                   <label className={styles.formLabel}>GST Rate (BPS)</label>
                   <select
-                    value={editingSrv.gstRateBps || 1800}
+                    value={editingSrv.gstRateBps ?? 1800}
                     onChange={(e) =>
                       setEditingSrv({ ...editingSrv, gstRateBps: Number(e.target.value) })
                     }
@@ -250,6 +301,14 @@ export default function AdminServicesPage() {
                     <option value={0}>0%</option>
                   </select>
                 </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-sm)' }}>
+                  <input
+                    type="checkbox"
+                    checked={editingSrv.isActive ?? true}
+                    onChange={(e) => setEditingSrv({ ...editingSrv, isActive: e.target.checked })}
+                  />
+                  <span>Active (added to quotations)</span>
+                </label>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '20px' }}>
                 <button type="button" onClick={() => setIsModalOpen(false)} className={styles.btnCancel}>

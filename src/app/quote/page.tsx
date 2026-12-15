@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { getQuoteCatalogMetadata, getQuoteProductPage } from '@/lib/db/catalog';
+import { getQuoteCatalogMetadata, getQuoteCategoryBrands, getQuoteProductPage } from '@/lib/db/catalog';
 import { isQuoteEnabled } from '@/lib/db/settings';
 import { QuoteProvider } from '@/contexts/QuoteContext';
 import { QuoteBuilder } from './components/QuoteBuilder';
@@ -45,12 +45,17 @@ export default async function QuotePage({
   const requested = (await searchParams).category;
   const requestedCategory = typeof requested === 'string' ? requested.trim() : '';
 
+  // One shuffle per visit for the default ("Sort by") order. The client keeps
+  // this seed for later pages, so paging never repeats or skips a product.
+  const seed = 1 + Math.floor(Math.random() * (2 ** 31 - 2));
+  const pageOptions = { sort: 'random' as const, seed };
+
   // Run together: the catalog is needed either way, and serialising these costs
   // an extra database round trip on every request.
   const [isEnabled, catalog, allFirstPage] = await Promise.all([
     isQuoteEnabled(),
     getQuoteCatalogMetadata(),
-    requestedCategory ? null : getQuoteProductPage(1, PRODUCTS_PER_PAGE, 'all', 'all'),
+    requestedCategory ? null : getQuoteProductPage(1, PRODUCTS_PER_PAGE, 'all', 'all', pageOptions),
   ]);
 
   if (!isEnabled) {
@@ -61,8 +66,10 @@ export default async function QuotePage({
     requestedCategory && catalog.categories.some((category) => category.id === requestedCategory)
       ? requestedCategory
       : 'all';
-  const firstPage =
-    allFirstPage ?? (await getQuoteProductPage(1, PRODUCTS_PER_PAGE, initialCategoryId, 'all'));
+  const [firstPage, initialBrands] = await Promise.all([
+    allFirstPage ?? getQuoteProductPage(1, PRODUCTS_PER_PAGE, initialCategoryId, 'all', pageOptions),
+    initialCategoryId !== 'all' ? getQuoteCategoryBrands(initialCategoryId) : [],
+  ]);
 
   return (
     <QuoteProvider
@@ -79,6 +86,8 @@ export default async function QuotePage({
         initialTotal={firstPage.total}
         initialPageSize={PRODUCTS_PER_PAGE}
         initialCategoryId={initialCategoryId}
+        shuffleSeed={seed}
+        initialBrands={initialBrands}
       />
     </QuoteProvider>
   );

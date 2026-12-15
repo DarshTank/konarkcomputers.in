@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import styles from './admin.module.css';
+import { DialogProvider } from '@/components/Dialog/DialogProvider';
 
 const navItems = [
   { href: '/admin', label: 'Dashboard', icon: LayoutDashboard },
@@ -58,7 +59,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   // Don't show sidebar on login page
   if (pathname === '/admin/login') {
-    return <>{children}</>;
+    return <DialogProvider>{children}</DialogProvider>;
   }
 
   const handleLogout = async () => {
@@ -171,7 +172,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       </aside>
 
       {/* Main Wrapper */}
-      <div className={styles.mainWrapper}>{children}</div>
+      <div className={styles.mainWrapper}>
+        <DialogProvider>{children}</DialogProvider>
+      </div>
     </div>
   );
 }

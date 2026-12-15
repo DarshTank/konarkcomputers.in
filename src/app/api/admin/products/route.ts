@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { appendAudit, deepMerge, deleteDoc, deleteDocs, getDoc, getDocs, putDoc, putDocs } from '@/lib/db/store';
+import { appendAudit, deepMerge, deleteDoc, deleteDocs, getDoc, getDocs, listDocs, putDoc, putDocs } from '@/lib/db/store';
 import { readFailureResponse, writeFailureResponse } from '@/lib/db/responses';
 import {
   getCachedProductCategoryMap,
@@ -8,7 +8,8 @@ import {
 } from '@/lib/db/product-cache';
 import { verifyAdminRequest, unauthorizedResponse } from '@/lib/auth/admin';
 import { productInputSchema } from '@/lib/db/schemas';
-import type { PriceConfidence, Product } from '@/lib/db/types';
+import { withBuildFields } from '@/lib/builds/eligibility';
+import type { AttributeDefinition, PriceConfidence, Product } from '@/lib/db/types';
 import { adjustCategoryProductCount, moveCategoryProduct } from '@/lib/db/category-counts';
 import { missingRequiredSpecs } from '@/lib/catalog/pc-specs';
 
@@ -17,15 +18,43 @@ function priceConfidence(product: Partial<Product>): PriceConfidence {
   return product.priceSource?.confidence ?? 'estimate';
 }
 
+/**
+ * Spec keys the admin marked Required (Attributes → Required), per category.
+ * Read fresh on each publish: it is a small table and must reflect the latest
+ * admin edits.
+ */
+async function adminRequiredSpecs(): Promise<Map<string, string[]>> {
+  const attributes = await listDocs<AttributeDefinition>('attribute_definitions');
+  const byCategory = new Map<string, string[]>();
+  for (const attribute of attributes) {
+    if (!attribute.required) continue;
+    byCategory.set(attribute.categoryId, [...(byCategory.get(attribute.categoryId) ?? []), attribute.key]);
+  }
+  return byCategory;
+}
+
 /** Reasons a product cannot be shown to customers (empty = publishable). */
-function publishBlockers(product: Partial<Product> | undefined): string[] {
+function publishBlockers(
+  product: Partial<Product> | undefined,
+  requiredByCategory: Map<string, string[]> = new Map()
+): string[] {
   if (!product) return ['product not found'];
   const blockers: string[] = [];
-  if (!product.pricing?.priceSet || !(product.pricing.pricePaise > 0)) blockers.push('an INR price');
+  // A missing priceSet counts as set, as in the catalog and build generator:
+  // products created in the admin form never carry the flag.
+  if (product.pricing?.priceSet === false || !((product.pricing?.pricePaise ?? 0) > 0)) blockers.push('an INR price');
   if (priceConfidence(product) === 'unpriced') blockers.push('an Indian price (currently unpriced)');
   if (!['in_stock', 'low'].includes(product.stock?.status || '')) blockers.push('stock status in_stock or low');
-  const missing = missingRequiredSpecs(product.categoryId || '', product.specs || {});
-  if (missing.length) blockers.push(`compatibility specs: ${missing.join(', ')}`);
+  // Built-in compatibility specs plus any attribute the admin marked Required.
+  const specs = (product.specs || {}) as Record<string, unknown>;
+  const missing = new Set(missingRequiredSpecs(product.categoryId || '', specs));
+  for (const key of requiredByCategory.get(product.categoryId || '') ?? []) {
+    const value = specs[key];
+    if (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)) {
+      missing.add(key);
+    }
+  }
+  if (missing.size) blockers.push(`required specs: ${[...missing].join(', ')}`);
   return blockers;
 }
 
@@ -111,9 +140,10 @@ export async function POST(request: NextRequest) {
       const existing = await getDocs<Product>('products', ids);
 
       if (body.operation === 'publish') {
+        const requiredSpecs = await adminRequiredSpecs();
         const byId = new Map(existing.map((product) => [product.id, product]));
         for (const id of ids) {
-          const blockers = publishBlockers(byId.get(id));
+          const blockers = publishBlockers(byId.get(id), requiredSpecs);
           if (blockers.length) {
             return NextResponse.json({
               error: `Product ${id} cannot be published yet. It needs ${blockers.join('; ')}.`,
@@ -196,7 +226,7 @@ export async function POST(request: NextRequest) {
     const nowSec = Math.floor(Date.now() / 1000);
     const newId = body.id || `prod-${Date.now()}`;
     if (data.isPublished) {
-      const blockers = publishBlockers(data as Partial<Product>);
+      const blockers = publishBlockers(data as Partial<Product>, await adminRequiredSpecs());
       if (blockers.length) {
         return NextResponse.json({
           error: `Cannot create as published. The product needs ${blockers.join('; ')}.`,
@@ -204,13 +234,13 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const newProduct: Product = {
+    const newProduct: Product = withBuildFields({
       ...(data as any),
       id: newId,
       createdAt: { seconds: nowSec, nanoseconds: 0 },
       updatedAt: { seconds: nowSec, nanoseconds: 0 },
       createdBy: user?.email || 'admin',
-    };
+    } as Product);
 
     try {
       await putDoc('products', newId, newProduct as unknown as Record<string, unknown>);
@@ -270,11 +300,11 @@ export async function PUT(request: NextRequest) {
       ? { priceSource: { confidence: 'verified', checkedAt: { seconds: nowSec, nanoseconds: 0 }, note: `Price set in admin by ${user.email || 'admin'}` } }
       : {};
     const patch = { ...rest, ...priceSourceUpdate, updatedAt: { seconds: nowSec, nanoseconds: 0 } };
-    const nextData = deepMerge((beforeData ?? {}) as never, patch) as unknown as Product;
+    const nextData = withBuildFields(deepMerge((beforeData ?? {}) as never, patch) as unknown as Product);
     const touchesPublishedData = beforeData?.isPublished === true && rest.isPublished !== false &&
       ['specs', 'pricing', 'stock', 'categoryId', 'priceSource'].some((key) => key in rest);
     if (rest.isPublished === true || touchesPublishedData) {
-      const blockers = publishBlockers(nextData);
+      const blockers = publishBlockers(nextData, await adminRequiredSpecs());
       if (blockers.length) {
         return NextResponse.json({
           error: `Cannot save as published. The product needs ${blockers.join('; ')}.`,

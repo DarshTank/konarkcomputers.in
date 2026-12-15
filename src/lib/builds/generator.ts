@@ -11,6 +11,7 @@ import { calculateTotals, type CalculatedTotals, type LineItem } from '../pricin
 import { resolveAppliedServices } from '../pricing/applied-services';
 import { evaluateProductCompatibility, validateCartConflicts } from '../compat/engine';
 import type { ProductForCompat } from '../compat/types';
+import { buildPlatformOf, isBuildEligible } from './eligibility';
 
 export interface CatalogSnapshot {
   products: Product[];
@@ -153,9 +154,14 @@ export function generateBuilds(
   const profile = chooseProfile(request, catalog.profiles);
   if (!profile) return { builds: [], reason: 'BUDGET_TOO_LOW' };
 
+  // Read straight from the live catalog on every request, so a product published
+  // in the admin panel competes for its slot on the very next suggestion.
   const products = catalog.products
-    .filter((product) => isSellable(product) && product.buildEligible !== false)
-    .filter((product) => !product.platform || product.platform === request.platform);
+    .filter((product) => isSellable(product) && isBuildEligible(product))
+    .filter((product) => {
+      const platform = buildPlatformOf(product);
+      return !platform || platform === request.platform;
+    });
   if (products.length === 0) return { builds: [], reason: 'NO_PARTS' };
 
   const shopStateCode = catalog.taxSettings.shopStateCode;
@@ -220,7 +226,7 @@ export function generateBuilds(
 
   const cpuTarget = shareTarget('processor');
   const cpuCandidates = (byCategory.get('processor') || [])
-    .filter((product) => product.platform === request.platform)
+    .filter((product) => buildPlatformOf(product) === request.platform)
     .filter((product) => product.pricing.pricePaise < request.budgetPaise)
     .sort((a, b) =>
       Math.abs(a.pricing.pricePaise - cpuTarget) - Math.abs(b.pricing.pricePaise - cpuTarget) ||

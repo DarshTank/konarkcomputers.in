@@ -122,6 +122,8 @@ export const brandInputSchema = brandSchema.omit({
   updatedAt: true,
 });
 
+export const brandUpdateSchema = brandInputSchema.partial();
+
 // ---------------------------------------------------------------------------
 // Attribute Definition Schema
 // ---------------------------------------------------------------------------
@@ -147,6 +149,11 @@ export const attributeDefinitionInputSchema = attributeDefinitionSchema.omit({
   createdAt: true,
   updatedAt: true,
 });
+
+/** Editable fields of an attribute. categoryId and key identify it and stay fixed. */
+export const attributeDefinitionUpdateSchema = attributeDefinitionInputSchema
+  .omit({ categoryId: true, key: true })
+  .partial();
 
 // ---------------------------------------------------------------------------
 // Product Schema
@@ -239,6 +246,14 @@ export const serviceItemSchema = z.object({
   autoAddToBuilds: z.boolean().optional(),
 });
 
+export const serviceItemInputSchema = serviceItemSchema.omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const serviceItemUpdateSchema = serviceItemInputSchema.partial();
+
 // ---------------------------------------------------------------------------
 // Compatibility Rules Schema
 // ---------------------------------------------------------------------------
@@ -266,6 +281,8 @@ export const compatibilityRuleInputSchema = compatibilityRuleSchema.omit({
   createdAt: true,
   updatedAt: true,
 });
+
+export const compatibilityRuleUpdateSchema = compatibilityRuleInputSchema.partial();
 
 // ---------------------------------------------------------------------------
 // Settings Schemas

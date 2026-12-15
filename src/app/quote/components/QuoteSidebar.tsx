@@ -4,6 +4,7 @@ import React, { useState, useMemo } from 'react';
 import { useQuote } from '@/contexts/QuoteContext';
 import { Layers, Filter, ChevronDown, Search, X } from 'lucide-react';
 import styles from '../page.module.css';
+import type { QuoteBrandOption } from '@/lib/db/catalog';
 
 interface QuoteSidebarProps {
   selectedCategoryId: string;
@@ -12,6 +13,11 @@ interface QuoteSidebarProps {
   onToggleSpecFilter: (key: string, value: string) => void;
   inStockOnly: boolean;
   onToggleInStock: (val: boolean) => void;
+  /** Brands with products in the selected category (empty for All Categories). */
+  brands: QuoteBrandOption[];
+  /** Brand id, or 'all' for every brand in the category. */
+  selectedBrand: string;
+  onSelectBrand: (brandId: string) => void;
 }
 
 export function QuoteSidebar({
@@ -21,6 +27,9 @@ export function QuoteSidebar({
   onToggleSpecFilter,
   inStockOnly,
   onToggleInStock,
+  brands,
+  selectedBrand,
+  onSelectBrand,
 }: QuoteSidebarProps) {
   const { categories, attributes, showIncompatible, setShowIncompatible } = useQuote();
   const [isMobileExpanded, setIsMobileExpanded] = useState(false);
@@ -52,7 +61,10 @@ export function QuoteSidebar({
   const activeCatName = activeCat ? activeCat.name : 'All Categories';
   const activeFilterCount =
     Object.values(specFilters).reduce((sum, arr) => sum + (arr?.length || 0), 0) +
-    (inStockOnly ? 1 : 0);
+    (inStockOnly ? 1 : 0) +
+    (selectedBrand !== 'all' ? 1 : 0);
+
+  const brandTotal = brands.reduce((sum, brand) => sum + brand.count, 0);
 
   const handleCategoryClick = (id: string) => {
     onSelectCategory(id);
@@ -141,16 +153,41 @@ export function QuoteSidebar({
               <p className={styles.categoryEmpty}>No category matches “{categoryQuery.trim()}”.</p>
             )}
             {visibleCategories.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                className={`${styles.categoryBtn} ${
-                  selectedCategoryId === cat.id ? styles.categoryBtnActive : ''
-                }`}
-                onClick={() => handleCategoryClick(cat.id)}
-              >
-                <span>{cat.name}</span>
-              </button>
+              <React.Fragment key={cat.id}>
+                <button
+                  type="button"
+                  className={`${styles.categoryBtn} ${
+                    selectedCategoryId === cat.id ? styles.categoryBtnActive : ''
+                  }`}
+                  onClick={() => handleCategoryClick(cat.id)}
+                >
+                  <span>{cat.name}</span>
+                </button>
+                {/* Brand picker for the open category, as on shopping sites. */}
+                {selectedCategoryId === cat.id && brands.length > 0 && (
+                  <div className={styles.brandFilter}>
+                    <label htmlFor="quote-brand-filter" className={styles.brandFilterLabel}>
+                      Brand
+                    </label>
+                    <select
+                      id="quote-brand-filter"
+                      value={selectedBrand}
+                      onChange={(e) => {
+                        onSelectBrand(e.target.value);
+                        setIsMobileExpanded(false);
+                      }}
+                      className={styles.brandFilterSelect}
+                    >
+                      <option value="all">All brands ({brandTotal})</option>
+                      {brands.map((brand) => (
+                        <option key={brand.id} value={brand.id}>
+                          {brand.name} ({brand.count})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </React.Fragment>
             ))}
           </div>
         </div>

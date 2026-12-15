@@ -15,8 +15,10 @@ import {
 } from 'lucide-react';
 import styles from '../admin.module.css';
 import Pagination from '../components/Pagination';
+import { useDialog } from '@/components/Dialog/DialogProvider';
 
 export default function AdminQuotesPage() {
+  const dialog = useDialog();
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -64,10 +66,11 @@ export default function AdminQuotesPage() {
         setSelectedQuote(null);
         await loadQuotes();
       } else {
-        alert('Failed to update quote status.');
+        const data = await res.json().catch(() => ({}));
+        await dialog.alert({ title: 'Status not updated', message: data.error || 'Failed to update the quote status.', tone: 'error' });
       }
     } catch {
-      alert('Failed to update quote status.');
+      await dialog.alert({ title: 'Status not updated', message: 'Check your connection and try again.', tone: 'error' });
     } finally {
       setSavingStatus(false);
     }

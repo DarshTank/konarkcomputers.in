@@ -688,16 +688,18 @@
 /* Keep the attributes table readable when option lists contain long values. */
 .attributesTable {
   table-layout: fixed;
-  min-width: 1000px;
+  min-width: 1150px;
 }
 
-.attributeCategoryColumn { width: 14%; }
-.attributeKeyColumn { width: 15%; }
-.attributeLabelColumn { width: 14%; }
-.attributeTypeColumn { width: 8%; }
-.attributeOptionsColumn { width: 29%; }
-.attributeFilterColumn { width: 9%; }
-.attributeCompatColumn { width: 11%; }
+.attributeCategoryColumn { width: 12%; }
+.attributeKeyColumn { width: 13%; }
+.attributeLabelColumn { width: 13%; }
+.attributeTypeColumn { width: 7%; }
+.attributeOptionsColumn { width: 23%; }
+.attributeFilterColumn { width: 8%; }
+.attributeCompatColumn { width: 10%; }
+.attributeRequiredColumn { width: 7%; }
+.attributeActionsColumn { width: 7%; }
 
 .attributesTable th,
 .attributesTable td {

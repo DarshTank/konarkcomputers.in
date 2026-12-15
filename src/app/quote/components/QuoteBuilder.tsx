@@ -9,7 +9,9 @@ import { QuoteSummary } from './QuoteSummary';
 import { QuoteSubmissionModal } from './QuoteSubmissionModal';
 import { ReportIssue } from './ReportIssue';
 import { ReplaceBuildDialog } from './ReplaceBuildDialog';
-import { Search, ArrowUpDown, RefreshCw } from 'lucide-react';
+import { Search, ArrowUpDown, RefreshCw, X } from 'lucide-react';
+import type { QuoteSort } from '@/lib/db/product-order';
+import type { QuoteBrandOption } from '@/lib/db/catalog';
 import { PageHero } from '@/components/PageHero/PageHero';
 import { formatPaise } from '@/lib/pricing/calculator';
 import styles from '../page.module.css';
@@ -35,12 +37,18 @@ export function QuoteBuilder({
   products: initialProducts,
   initialTotal = 0,
   initialCategoryId = 'all',
+  shuffleSeed,
+  initialBrands = [],
 }: {
+  /** Brands in the starting category (empty for All Categories). */
+  initialBrands?: QuoteBrandOption[];
   products: Product[];
   initialTotal?: number;
   initialPageSize?: number;
   /** Category the server rendered the first page for (from ?category=). */
   initialCategoryId?: string;
+  /** This visit's shuffle for the default order; sent with every page request. */
+  shuffleSeed?: number;
 }) {
   const {
     cart,
@@ -56,8 +64,15 @@ export function QuoteBuilder({
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>(initialCategoryId);
   const [searchTerm, setSearchTerm] = useState<string>('');
+  /** searchTerm once typing pauses; this is what is sent to the server. */
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
+  const [searchedAllCategories, setSearchedAllCategories] = useState(false);
+  /** Brand filter within the selected category; 'all' shows every brand. */
+  const [selectedBrand, setSelectedBrand] = useState<string>('all');
+  const [categoryBrands, setCategoryBrands] = useState<QuoteBrandOption[]>(initialBrands);
   const [inStockOnly, setInStockOnly] = useState<boolean>(false);
-  const [sortBy, setSortBy] = useState<'price_asc' | 'price_desc' | 'name'>('price_asc');
+  // 'random' is the default "Sort by" (nothing chosen): a shuffled mix.
+  const [sortBy, setSortBy] = useState<QuoteSort>('random');
   const [specFilters, setSpecFilters] = useState<Record<string, string[]>>({});
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [page, setPage] = useState(1);
@@ -106,11 +121,16 @@ export function QuoteBuilder({
   const targetBudgetPaise = selectedBudgetRupees * 100;
 
   useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  useEffect(() => {
     // The server rendered page 1 of the starting category. Refetching it on
     // mount would throw that away and leave the grid empty until it returned.
     if (hasServerPage.current) {
       hasServerPage.current = false;
-      if (page === 1 && selectedCategoryId === initialCategoryId && !inStockOnly && refreshToken === 0) {
+      if (page === 1 && selectedCategoryId === initialCategoryId && !inStockOnly && !debouncedSearch && sortBy === 'random' && selectedBrand === 'all' && refreshToken === 0) {
         refreshProducts(initialProducts);
         return;
       }
@@ -125,6 +145,10 @@ export function QuoteBuilder({
       category: selectedCategoryId,
       stock: inStockOnly ? 'in_stock' : 'all',
     });
+    if (debouncedSearch) query.set('search', debouncedSearch);
+    query.set('sort', sortBy);
+    if (selectedCategoryId !== 'all' && selectedBrand !== 'all') query.set('brand', selectedBrand);
+    if (sortBy === 'random' && shuffleSeed) query.set('seed', String(shuffleSeed));
 
     fetch(`/api/quote/products?${query}`)
       .then(async (response) => {
@@ -138,6 +162,8 @@ export function QuoteBuilder({
         if (cancelled) return;
         const nextProducts = data.products || [];
         setProducts(nextProducts);
+        setSearchedAllCategories(data.searchedAllCategories === true);
+        setCategoryBrands(Array.isArray(data.brands) ? data.brands : []);
         refreshProducts(nextProducts);
         setTotalProducts(data.pagination?.total || 0);
         setTotalPages(data.pagination?.totalPages || 1);
@@ -155,11 +181,11 @@ export function QuoteBuilder({
     return () => {
       cancelled = true;
     };
-  }, [page, selectedCategoryId, initialCategoryId, inStockOnly, refreshToken, refreshProducts]);
+  }, [page, selectedCategoryId, initialCategoryId, inStockOnly, debouncedSearch, sortBy, selectedBrand, shuffleSeed, refreshToken, refreshProducts]);
 
   useEffect(() => {
     setPage(1);
-  }, [selectedCategoryId, inStockOnly]);
+  }, [selectedCategoryId, inStockOnly, debouncedSearch, sortBy, selectedBrand]);
 
   useEffect(() => {
     if (!showSuggestions) {
@@ -265,8 +291,9 @@ export function QuoteBuilder({
   const displayedProducts = useMemo(() => {
     let result = products.filter((p) => p.isActive);
 
-    // Category filter
-    if (selectedCategoryId !== 'all') {
+    // Category filter (skipped when the search found nothing in this category
+    // and the server answered with matches from every category instead)
+    if (selectedCategoryId !== 'all' && !searchedAllCategories) {
       result = result.filter((p) => p.categoryId === selectedCategoryId);
     }
 
@@ -275,21 +302,12 @@ export function QuoteBuilder({
       result = result.filter((p) => p.stock.status === 'in_stock');
     }
 
-    // Search query
-    if (searchTerm.trim()) {
-      const query = searchTerm.toLowerCase().trim();
-      result = result.filter(
-        (p) =>
-          p.name.toLowerCase().includes(query) ||
-          p.sku.toLowerCase().includes(query) ||
-          p.searchKeywords.some((k) => k.includes(query)) ||
-          Object.values(p.specs).some((v) => String(v).toLowerCase().includes(query))
-      );
-    }
+    // Search is done on the server across the whole catalog (see
+    // searchQuoteProducts), not here: filtering here only saw the current page.
 
     // Spec attributes filter
     for (const [key, values] of Object.entries(specFilters)) {
-      if (values && values.length > 0) {
+      if (values && values.length > 0 && !searchedAllCategories) {
         result = result.filter((p) => {
           const specVal = p.specs[key];
           if (specVal === undefined) return false;
@@ -309,27 +327,12 @@ export function QuoteBuilder({
       ? mapped
       : mapped.filter((item) => item.compat.status !== 'incompatible');
 
-    // Sorting:
-    // 1. COMPATIBLE products sorted first (highlighted)
-    // 2. NEUTRAL / CHECK products
-    // 3. INCOMPATIBLE products sorted last
-    // 4. Secondary sort by price or name
+    // Compatible products first, incompatible last. Within each group the order
+    // is the server's (the chosen sort, applied across the whole catalog); the
+    // sort is stable, so it is kept.
     filteredByCompat.sort((a, b) => {
       const orderMap = { compatible: 1, check: 2, neutral: 3, incompatible: 4 };
-      const aOrder = orderMap[a.compat.status] || 3;
-      const bOrder = orderMap[b.compat.status] || 3;
-
-      if (aOrder !== bOrder) {
-        return aOrder - bOrder;
-      }
-
-      if (sortBy === 'price_asc') {
-        return a.product.pricing.pricePaise - b.product.pricing.pricePaise;
-      }
-      if (sortBy === 'price_desc') {
-        return b.product.pricing.pricePaise - a.product.pricing.pricePaise;
-      }
-      return a.product.name.localeCompare(b.product.name);
+      return (orderMap[a.compat.status] || 3) - (orderMap[b.compat.status] || 3);
     });
 
     return filteredByCompat.map((item) => item.product);
@@ -337,10 +340,9 @@ export function QuoteBuilder({
     products,
     selectedCategoryId,
     inStockOnly,
-    searchTerm,
+    searchedAllCategories,
     specFilters,
     showIncompatible,
-    sortBy,
     getCompatibility,
   ]);
 
@@ -506,9 +508,17 @@ export function QuoteBuilder({
           <QuoteSidebar
             selectedCategoryId={selectedCategoryId}
             onSelectCategory={(id) => {
+              if (id !== selectedCategoryId) {
+                // A brand belongs to its category; the new one loads its own list.
+                setSelectedBrand('all');
+                setCategoryBrands([]);
+              }
               setSelectedCategoryId(id);
               setSpecFilters({});
             }}
+            brands={categoryBrands}
+            selectedBrand={selectedBrand}
+            onSelectBrand={setSelectedBrand}
             specFilters={specFilters}
             onToggleSpecFilter={handleToggleSpecFilter}
             inStockOnly={inStockOnly}
@@ -521,13 +531,40 @@ export function QuoteBuilder({
               <div className={styles.searchWrap}>
                 <Search size={16} className={styles.searchIcon} />
                 <input
-                  type="text"
-                  placeholder="Search RAM, SSD, Chargers, Screens..."
+                  type="search"
+                  placeholder="Search by product, brand or spec: e.g. 16GB RAM, Samsung SSD, RTX 5060"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setSearchTerm('');
+                  }}
                   className={styles.searchInput}
                   aria-label="Search hardware catalog"
+                  autoComplete="off"
+                  enterKeyHint="search"
                 />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchTerm('')}
+                    aria-label="Clear search"
+                    title="Clear search"
+                    style={{
+                      position: 'absolute',
+                      right: '10px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      color: 'var(--color-text-muted)',
+                      display: 'flex',
+                      padding: '4px',
+                    }}
+                  >
+                    <X size={16} />
+                  </button>
+                )}
               </div>
 
               <div className={styles.toolbarToggles}>
@@ -535,11 +572,12 @@ export function QuoteBuilder({
                   <ArrowUpDown size={14} color="var(--color-text-secondary)" />
                   <select
                     value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as any)}
+                    onChange={(e) => setSortBy(e.target.value as QuoteSort)}
                     className={styles.selectInput}
                     style={{ background: 'var(--color-surface)', color: 'var(--color-dark)', borderColor: 'var(--color-border)' }}
-                    aria-label="Sort by price"
+                    aria-label="Sort products"
                   >
+                    <option value="random">Sort by</option>
                     <option value="price_asc">Price: Low to High</option>
                     <option value="price_desc">Price: High to Low</option>
                     <option value="name">Product Name (A-Z)</option>
@@ -562,6 +600,12 @@ export function QuoteBuilder({
                 </button>
               </div>
             </div>
+
+            {!productsLoading && !productsError && debouncedSearch && searchedAllCategories && totalProducts > 0 && (
+              <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)', margin: '0 0 12px' }}>
+                No matches for &ldquo;{debouncedSearch}&rdquo; in this category, so we&rsquo;re showing matches from all categories.
+              </p>
+            )}
 
             {/* Products Grid */}
             {productsLoading ? (
@@ -595,13 +639,17 @@ export function QuoteBuilder({
                 }}
               >
                 <p style={{ color: 'var(--color-text-muted)' }}>
-                  No products matched your active filters or compatibility criteria.
+                  {debouncedSearch
+                    ? <>No products found for &ldquo;{debouncedSearch}&rdquo;. Try fewer words, a brand name, or a size like &ldquo;1TB&rdquo;.</>
+                    : 'No products matched your active filters or compatibility criteria.'}
                 </p>
                 <button
                   type="button"
                   className="btn btn--outline"
                   onClick={() => {
                     setSelectedCategoryId('all');
+                    setSelectedBrand('all');
+                    setCategoryBrands([]);
                     setSearchTerm('');
                     setSpecFilters({});
                   }}

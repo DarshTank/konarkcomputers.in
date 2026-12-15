@@ -22,7 +22,7 @@ import { sendQuoteEmail } from '@/lib/mailer';
 import { isQuoteEnabled, getCompanySettings, getTaxSettings } from '@/lib/db/settings';
 import { saveQuote } from '@/lib/db/quotes';
 import { checkSharedRateLimit, rateLimitKey, QUOTE_API_POLICY } from '@/lib/rate-limit';
-import { getCachedCompatConfig, getCatalogSnapshot } from '@/lib/db/catalog';
+import { getBrandVisibilityFilter, getCachedCompatConfig, getCatalogSnapshot } from '@/lib/db/catalog';
 
 export async function POST(request: NextRequest) {
   try {
@@ -87,11 +87,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Products of a brand hidden in the admin cannot be quoted.
+    const brandVisible = await getBrandVisibilityFilter();
     const productSnapshots: Product[] = [];
     for (const item of submission.items) {
       const product = productsById.get(item.productId);
 
-      if (!product || !product.isActive) {
+      if (!product || !product.isActive || !brandVisible(product)) {
         return NextResponse.json(
           { error: `Product ${item.productId} is no longer available.` },
           { status: 400 }
