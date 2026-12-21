@@ -6,7 +6,8 @@
 .quotePage {
   background-color: var(--color-surface);
   min-height: calc(100vh - 105px);
-  padding-bottom: var(--space-24);
+  /* The FAQ section follows directly, so only a small gap here */
+  padding-bottom: var(--space-8);
 }
 
 /* The quote workspace is three columns wide — category rail, catalogue, quotation
@@ -1474,7 +1475,7 @@
 
 @media (max-width: 860px) {
   .quotePage {
-    padding-bottom: calc(var(--space-24) + 60px);
+    padding-bottom: var(--space-8);
   }
 
   .sidebar {

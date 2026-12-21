@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Phone } from "lucide-react";
 import { BUSINESS } from "@/lib/business";
 import { BreadcrumbJsonLd } from "@/components/Seo/BreadcrumbJsonLd";
 import styles from "./PcBuilderSeoContent.module.css";
@@ -88,23 +89,45 @@ export function PcBuilderSeoContent() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: json(appSchema) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: json(faqSchema) }} />
 
-      <div className="container">
-        <h2 id="pc-builder-faq" className={styles.heading}>PC Builder FAQs</h2>
-        <div className={styles.faqList}>
-          {FAQS.map((f) => (
-            <details key={f.q} className={styles.faq}>
-              <summary className={styles.faqQ}>{f.q}</summary>
-              <p className={styles.faqA}>{f.a}</p>
-            </details>
-          ))}
+      <div className={`${styles.inner} ${styles.faqLayout}`}>
+        <div className={styles.faqAside}>
+          <span className={styles.eyebrow}>Questions</span>
+          <h2 id="pc-builder-faq" className={styles.heading}>PC Builder FAQs</h2>
+          <p className={styles.faqIntro}>
+            Everything you need to know about building and pricing your PC online.
+          </p>
+
+          <div className={styles.helpCard}>
+            <span className={styles.helpTitle}>Still have a question?</span>
+            <span className={styles.helpText}>Talk to our team, {BUSINESS.hoursDisplay}.</span>
+            <a href={`tel:${BUSINESS.phone}`} className={`btn btn--primary ${styles.helpBtn}`}>
+              <Phone size={16} />
+              {BUSINESS.phoneDisplay}
+            </a>
+          </div>
         </div>
 
-        <p className={styles.more}>
-          Looking for single parts or repairs instead? Browse our{" "}
-          <Link href="/products">computer parts catalogue</Link>, see our{" "}
-          <Link href="/services">repair services</Link>, or{" "}
-          <Link href="/contact">contact the shop</Link>.
-        </p>
+        <div>
+          <div className={styles.faqList}>
+            {FAQS.map((f, i) => (
+              <details key={f.q} className={styles.faq}>
+                <summary className={styles.faqQ}>
+                  <span className={styles.faqNum}>{String(i + 1).padStart(2, "0")}</span>
+                  <span className={styles.faqQText}>{f.q}</span>
+                  <span className={styles.faqIcon} aria-hidden="true" />
+                </summary>
+                <p className={styles.faqA}>{f.a}</p>
+              </details>
+            ))}
+          </div>
+
+          <p className={styles.more}>
+            Looking for single parts or repairs instead? Browse our{" "}
+            <Link href="/products">computer parts catalogue</Link>, see our{" "}
+            <Link href="/services">repair services</Link>, or{" "}
+            <Link href="/contact">contact the shop</Link>.
+          </p>
+        </div>
       </div>
     </section>
   );
@@ -114,7 +137,9 @@ export function PcBuilderSeoContent() {
 export function PcBuilderIntro() {
   return (
     <section className={styles.introSection} aria-labelledby="pc-builder-about">
-      <div className="container">
+      <div className={styles.inner}>
+        <div className={styles.introPanel}>
+        <span className={styles.eyebrow}>New · PC Builder</span>
         <h2 id="pc-builder-about" className={styles.heading}>
           Build Your Custom PC Online in Rajkot
         </h2>
@@ -137,7 +162,7 @@ export function PcBuilderIntro() {
             </li>
           ))}
         </ol>
-
+        </div>
       </div>
     </section>
   );

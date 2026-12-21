@@ -8,6 +8,8 @@ import {
   Mail,
   Clock,
   Facebook,
+  Instagram,
+  Youtube,
 } from "lucide-react";
 import { BUSINESS } from "@/lib/business";
 import styles from "./page.module.css";
@@ -135,8 +137,29 @@ export default function ContactPage() {
                       rel="noopener noreferrer"
                       className={styles.socialBtn}
                       aria-label="Facebook"
+                      title="Konark Computers on Facebook"
                     >
                       <Facebook size={20} />
+                    </a>
+                    <a
+                      href={BUSINESS.instagramUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={styles.socialBtn}
+                      aria-label="Instagram"
+                      title="Konark Computers on Instagram"
+                    >
+                      <Instagram size={20} />
+                    </a>
+                    <a
+                      href={BUSINESS.youtubeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={styles.socialBtn}
+                      aria-label="YouTube"
+                      title="Konark Computers on YouTube"
+                    >
+                      <Youtube size={20} />
                     </a>
                   </div>
                 </div>

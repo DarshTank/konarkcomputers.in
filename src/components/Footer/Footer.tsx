@@ -116,7 +116,7 @@ export function Footer() {
         <div className={styles.column}>
           <h3 className={styles.columnTitle}>Quick Links</h3>
           <ul className={styles.linkList}>
-            {quickLinks.map((link) => (
+            {quickLinks.slice(0, 2).map((link) => (
               <li key={link.href}>
                 <Link href={link.href} className={styles.footerLink}>
                   <ArrowRight size={14} />
@@ -124,7 +124,18 @@ export function Footer() {
                 </Link>
               </li>
             ))}
-            <FooterPcBuilderLink className={styles.footerLink} />
+            <FooterPcBuilderLink
+              className={`${styles.footerLink} ${styles.footerLinkNew}`}
+              badgeClassName={styles.newBadge}
+            />
+            {quickLinks.slice(2).map((link) => (
+              <li key={link.href}>
+                <Link href={link.href} className={styles.footerLink}>
+                  <ArrowRight size={14} />
+                  {link.label}
+                </Link>
+              </li>
+            ))}
           </ul>
 
           <h3 className={styles.columnTitle} style={{ marginTop: "var(--space-8)" }}>

@@ -303,3 +303,45 @@
 .devLink:hover {
   color: var(--color-accent);
 }
+
+/* ── PC Builder highlight (matches the navbar's NEW treatment) ── */
+.footerLinkNew {
+  color: var(--color-accent);
+  font-weight: 700;
+  animation: footerTextGlow 2s var(--ease-out) infinite;
+}
+
+.newBadge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: var(--space-1);
+  padding: 3px 7px;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  color: var(--color-dark);
+  font-size: 0.6rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-shadow: none;
+  animation: footerBadgePulse 2s var(--ease-out) infinite;
+}
+
+@keyframes footerTextGlow {
+  0%, 100% { text-shadow: 0 0 0 rgba(212, 165, 116, 0); }
+  35% { text-shadow: 0 0 10px rgba(212, 165, 116, 0.8), 0 0 2px rgba(212, 165, 116, 0.9); }
+}
+
+@keyframes footerBadgePulse {
+  0% { box-shadow: 0 0 0 0 rgba(212, 165, 116, 0.7); }
+  70% { box-shadow: 0 0 0 8px rgba(212, 165, 116, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(212, 165, 116, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .footerLinkNew,
+  .newBadge {
+    animation: none;
+  }
+}

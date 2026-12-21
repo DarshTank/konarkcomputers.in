@@ -1,8 +1,16 @@
 /* SEO / explainer content shown below the PC Builder workspace */
 .seoSection {
   background: var(--color-surface);
-  padding: var(--space-12) 0 var(--space-20);
-  border-top: 1px solid var(--color-border);
+  padding: var(--space-4) 0 var(--space-16);
+}
+
+/* Same width as the builder workspace, so everything lines up */
+.inner {
+  width: 100%;
+  max-width: 1680px;
+  margin: 0 auto;
+  padding-left: var(--container-padding);
+  padding-right: var(--container-padding);
 }
 
 .heading {
@@ -72,35 +80,10 @@
   line-height: 1.6;
 }
 
-.faqList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin-bottom: var(--space-8);
-}
 
-.faq {
-  background: var(--color-white);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-4) var(--space-5);
-}
 
-.faq[open] {
-  border-color: var(--color-accent);
-}
 
-.faqQ {
-  cursor: pointer;
-  font-weight: 600;
-  color: var(--color-dark);
-}
 
-.faqA {
-  margin-top: var(--space-3);
-  color: var(--color-text-secondary);
-  line-height: 1.7;
-}
 
 .more {
   color: var(--color-text-secondary);
@@ -164,5 +147,287 @@
   .introSection .step {
     flex: 0 0 82%;
     scroll-snap-align: start;
+  }
+}
+
+/* ── Highlighted intro panel ── */
+.introPanel {
+  position: relative;
+  overflow: hidden;
+  padding: var(--space-8);
+  border-radius: var(--radius-xl);
+  border: 1px solid rgba(212, 165, 116, 0.45);
+  background:
+    radial-gradient(circle at 100% 0%, rgba(212, 165, 116, 0.22), transparent 45%),
+    linear-gradient(135deg, var(--color-white) 0%, #fbf6ee 100%);
+  box-shadow: var(--shadow-md);
+}
+
+/* Gold accent strip along the top edge */
+.introPanel::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--color-accent), var(--color-teal));
+}
+
+.eyebrow {
+  display: inline-block;
+  margin-bottom: var(--space-3);
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  color: var(--color-dark);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.introPanel .heading {
+  font-size: clamp(1.4rem, 2.4vw, 1.9rem);
+}
+
+.introPanel .step {
+  background: rgba(255, 255, 255, 0.75);
+  border-color: rgba(212, 165, 116, 0.3);
+  transition: transform var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.introPanel .step:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-sm);
+}
+
+.introPanel .stepNum {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+@media (max-width: 640px) {
+  .introPanel {
+    padding: var(--space-5);
+    border-radius: var(--radius-lg);
+  }
+
+  /* Steps swipe inside the panel's padding */
+  .introPanel .steps {
+    margin-inline: calc(-1 * var(--space-5));
+    padding-inline: var(--space-5);
+  }
+}
+
+/* The builder's mobile bottom bar is fixed over the page end; keep FAQ clear of it */
+@media (max-width: 860px) {
+  .seoSection {
+    padding-bottom: calc(var(--space-16) + 60px);
+  }
+}
+
+/* ── FAQ: two columns on desktop, themed accordion ── */
+.faqLayout {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) 1fr;
+  gap: var(--space-10);
+  align-items: start;
+}
+
+.faqAside {
+  position: sticky;
+  top: 120px;
+}
+
+.faqIntro {
+  color: var(--color-text-secondary);
+  line-height: 1.7;
+  margin-bottom: var(--space-6);
+}
+
+.helpCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-6);
+  border-radius: var(--radius-lg);
+  background: var(--color-dark);
+  color: var(--color-text-on-dark);
+  position: relative;
+  overflow: hidden;
+}
+
+.helpCard::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--color-accent), var(--color-teal));
+}
+
+.helpTitle {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  color: var(--color-white);
+}
+
+.helpText {
+  font-size: var(--text-sm);
+  opacity: 0.8;
+  margin-bottom: var(--space-3);
+}
+
+.helpBtn {
+  align-self: flex-start;
+}
+
+.faqList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-bottom: var(--space-6);
+}
+
+.faq {
+  position: relative;
+  background: var(--color-white);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.faq:hover {
+  border-color: rgba(212, 165, 116, 0.6);
+}
+
+.faq[open] {
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-md);
+  background: linear-gradient(180deg, #fffaf3 0%, var(--color-white) 100%);
+}
+
+/* Gold strip on the left edge of the open question */
+.faq[open]::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: linear-gradient(180deg, var(--color-accent), var(--color-teal));
+}
+
+.faqQ {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6);
+  cursor: pointer;
+  list-style: none;
+  font-weight: 700;
+  color: var(--color-dark);
+}
+
+.faqQ::-webkit-details-marker {
+  display: none;
+}
+
+.faqQ:focus-visible {
+  outline: 2px solid var(--color-teal);
+  outline-offset: -2px;
+  border-radius: var(--radius-lg);
+}
+
+.faqNum {
+  flex-shrink: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  color: var(--color-accent);
+  line-height: 1;
+  min-width: 2ch;
+}
+
+.faqQText {
+  flex: 1;
+}
+
+/* Plus icon that turns into a cross when open */
+.faqIcon {
+  position: relative;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--color-accent-muted);
+  border: 1px solid rgba(212, 165, 116, 0.5);
+  transition: transform var(--duration-normal) var(--ease-out), background var(--duration-fast);
+}
+
+.faqIcon::before,
+.faqIcon::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--color-dark);
+  transform: translate(-50%, -50%);
+}
+
+.faqIcon::after {
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
+.faq[open] .faqIcon {
+  transform: rotate(45deg);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.faq[open] .faqQText {
+  color: var(--color-teal);
+}
+
+.faqA {
+  margin: 0;
+  padding: 0 var(--space-6) var(--space-5) calc(var(--space-6) + 2ch + var(--space-4));
+  color: var(--color-text-secondary);
+  line-height: 1.75;
+  max-width: 900px;
+}
+
+@media (max-width: 1024px) {
+  .faqLayout {
+    grid-template-columns: 1fr;
+    gap: var(--space-6);
+  }
+
+  .faqAside {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .faqQ {
+    padding: var(--space-4);
+    gap: var(--space-3);
+  }
+
+  .faqNum {
+    font-size: var(--text-base);
+  }
+
+  .faqA {
+    padding: 0 var(--space-4) var(--space-4);
+  }
+
+  .helpBtn {
+    align-self: stretch;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .faqIcon {
+    transition: none;
   }
 }
