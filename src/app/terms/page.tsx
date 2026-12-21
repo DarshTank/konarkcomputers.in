@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
   return (
-    <LegalDocument title={TITLE} breadcrumbLabel={TITLE} path="/terms" lastUpdated="12 December 2026">
+    <LegalDocument title={TITLE} breadcrumbLabel={TITLE} path="/terms" lastUpdated="22 December 2026">
       <p>
         These terms apply to your use of the {BUSINESS.name} website and the online quotations it provides. By using the
         website you agree to them. If you do not agree, please do not use the website.
@@ -40,7 +40,7 @@ export default function TermsPage() {
           otherwise.
         </li>
         <li>
-          Prices and availability can change because of supplier prices, stock and exchange rates. We confirm the final price
+          Hardware prices change often, sometimes daily, because of supplier prices, stock and exchange rates, so prices and availability on a quotation may vary. We confirm the final price
           before you buy, and the amount on your invoice is final.
         </li>
         <li>

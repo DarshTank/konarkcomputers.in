@@ -6,15 +6,15 @@ import { OG_IMAGES } from "@/lib/seo";
 
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
-  title: "Computer Repair in Rajkot – Desktop PC Service",
-  description: `Reliable computer repair in Rajkot by Konark Computers. Hardware diagnostics, power supply, motherboard repair with ${YEARS_OF_EXPERIENCE}+ years experience. Call ${BUSINESS.phoneDisplay}.`,
+  title: "Computer Repair in Rajkot – Same-Day & Doorstep",
+  description: `Desktop computer repair in Rajkot since 1999: same-day fixes for common faults, motherboard and power supply repair, doorstep service, repair warranty.`,
   alternates: {
     canonical: "/services/computer-repair-rajkot",
   },
   openGraph: {
     images: OG_IMAGES,
-    title: "Computer Repair in Rajkot – Desktop PC Service",
-    description: `Reliable computer repair in Rajkot by Konark Computers. Desktop PC troubleshooting, hardware diagnostics, and parts support. Call ${BUSINESS.phoneDisplay}.`,
+    title: "Computer Repair in Rajkot – Same-Day & Doorstep",
+    description: `Desktop computer repair in Rajkot since 1999: same-day fixes for common faults, motherboard and power supply repair, doorstep service, repair warranty.`,
     url: "/services/computer-repair-rajkot",
   },
 };

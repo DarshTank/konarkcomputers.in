@@ -24,18 +24,18 @@ interface SitemapRoute {
 }
 
 const ROUTES: SitemapRoute[] = [
-  { path: "", priority: 1.0, changeFrequency: "monthly", lastModified: "2026-12-12" },
+  { path: "", priority: 1.0, changeFrequency: "monthly", lastModified: "2026-12-22" },
   { path: "/about", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-05" },
-  { path: "/services", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-07" },
+  { path: "/services", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-12-22" },
   { path: "/products", priority: 0.8, changeFrequency: "weekly", lastModified: "2026-12-21" },
   { path: "/quote", priority: 0.8, changeFrequency: "weekly", lastModified: "2026-12-21" },
   { path: "/contact", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-05" },
   { path: "/sitemap", priority: 0.5, changeFrequency: "monthly", lastModified: "2026-12-21" },
   { path: "/privacy-policy", priority: 0.3, changeFrequency: "yearly", lastModified: "2026-12-12" },
-  { path: "/terms", priority: 0.3, changeFrequency: "yearly", lastModified: "2026-12-12" },
+  { path: "/terms", priority: 0.3, changeFrequency: "yearly", lastModified: "2026-12-22" },
   // Dedicated search-intent landing pages
-  { path: "/services/laptop-repair-rajkot", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-14" },
-  { path: "/services/computer-repair-rajkot", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-14" },
+  { path: "/services/laptop-repair-rajkot", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-12-22" },
+  { path: "/services/computer-repair-rajkot", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-12-22" },
   { path: "/services/ssd-upgrade-rajkot", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-12-21" },
   { path: "/services/virus-removal-rajkot", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-14" },
   { path: "/services/wifi-router-setup-rajkot", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-14" },

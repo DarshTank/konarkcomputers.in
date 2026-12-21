@@ -3,7 +3,9 @@
 import React from 'react';
 import { useQuote } from '@/contexts/QuoteContext';
 import { formatPaise } from '@/lib/pricing/calculator';
-import { Trash2, ArrowRight, ShoppingCart, Minus, Plus } from 'lucide-react';
+import Link from 'next/link';
+import { Trash2, ArrowRight, ShoppingCart, Minus, Plus, Info } from 'lucide-react';
+import { PRICE_NOTICE_SHORT } from '@/lib/quote-notice';
 import styles from '../page.module.css';
 
 export function QuoteSummary({ onOpenForm }: { onOpenForm: () => void }) {
@@ -103,6 +105,13 @@ export function QuoteSummary({ onOpenForm }: { onOpenForm: () => void }) {
           </div>
           <p className={styles.totalNote}>
             Includes GST and service charges. The detailed breakdown will be shown in your final quotation.
+          </p>
+          <p className={styles.priceNotice}>
+            <Info size={13} aria-hidden="true" />
+            <span>
+              {PRICE_NOTICE_SHORT}{' '}
+              <Link href="/terms" target="_blank">T&amp;C apply</Link>.
+            </span>
           </p>
         </div>
 

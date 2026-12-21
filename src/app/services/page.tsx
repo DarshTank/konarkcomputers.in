@@ -22,14 +22,14 @@ import { OG_IMAGES } from "@/lib/seo";
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
   title: "Computer & Laptop Repair Services in Rajkot",
-  description: `Computer repair, laptop servicing, virus removal & networking in Rajkot by Konark Computers. Over ${YEARS_OF_EXPERIENCE} yrs expertise. Call ${BUSINESS.phoneDisplay}.`,
+  description: `Computer & laptop repair, virus removal and networking in Rajkot since 1999. Same-day repair for common faults, doorstep service, warranty on repairs.`,
   alternates: {
     canonical: "/services",
   },
   openGraph: {
     images: OG_IMAGES,
     title: "Computer & Laptop Repair Services in Rajkot",
-    description: `Computer repair, laptop servicing, virus removal & networking in Rajkot by Konark Computers. Over ${YEARS_OF_EXPERIENCE} yrs expertise. Call ${BUSINESS.phoneDisplay}.`,
+    description: `Computer & laptop repair, virus removal and networking in Rajkot since 1999. Same-day repair for common faults, doorstep service, warranty on repairs.`,
     url: "/services",
   },
 };

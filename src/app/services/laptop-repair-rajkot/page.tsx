@@ -6,15 +6,15 @@ import { OG_IMAGES } from "@/lib/seo";
 
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
-  title: "Laptop Repair in Rajkot – Chip-Level Service",
-  description: `Professional laptop repair in Rajkot by Konark Computers. Chip-level motherboard fixes, screen & heating repair with ${YEARS_OF_EXPERIENCE}+ years experience. Call ${BUSINESS.phoneDisplay}.`,
+  title: "Laptop Repair in Rajkot – Same-Day & Doorstep",
+  description: `Laptop repair in Rajkot since 1999: same-day fixes for common faults, chip-level repair, doorstep service and warranty on repairs. Call ${BUSINESS.phoneDisplay}.`,
   alternates: {
     canonical: "/services/laptop-repair-rajkot",
   },
   openGraph: {
     images: OG_IMAGES,
-    title: "Laptop Repair in Rajkot – Chip-Level Service",
-    description: `Professional laptop repair in Rajkot by Konark Computers. Chip-level fixes, genuine parts with ${YEARS_OF_EXPERIENCE}+ years experience. Call ${BUSINESS.phoneDisplay}.`,
+    title: "Laptop Repair in Rajkot – Same-Day & Doorstep",
+    description: `Laptop repair in Rajkot since 1999: same-day fixes for common faults, chip-level repair, doorstep service and warranty on repairs. Call ${BUSINESS.phoneDisplay}.`,
     url: "/services/laptop-repair-rajkot",
   },
 };

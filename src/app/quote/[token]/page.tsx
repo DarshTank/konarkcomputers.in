@@ -12,6 +12,7 @@ import {
   ArrowLeft,
   PhoneCall,
 } from 'lucide-react';
+import { PRICE_NOTICE, PRICE_NOTICE_TITLE } from '@/lib/quote-notice';
 import styles from './page.module.css';
 
 export const metadata: Metadata = {
@@ -344,6 +345,12 @@ export default async function QuoteViewPage({
             <div className={styles.blueFooterFounder}>
               Omesh Tank
             </div>
+          </div>
+
+          {/* Price disclaimer: fixed wording, not editable, shown on every quotation */}
+          <div className={styles.priceNotice} role="note">
+            <strong>{PRICE_NOTICE_TITLE}:</strong> {PRICE_NOTICE}{' '}
+            <Link href="/terms" className={styles.priceNoticeLink}>Read the terms</Link>.
           </div>
 
           {/* Footer Terms & Conditions and Details (Editable from Admin Settings) */}

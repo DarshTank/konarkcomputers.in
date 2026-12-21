@@ -721,3 +721,33 @@
     font-size: 0.85rem;
   }
 }
+
+/* Price disclaimer above the Terms & Conditions */
+.priceNotice {
+  margin: 0;
+  padding: 10px 20px;
+  background: #fff7e6;
+  border-top: 2px solid #ff9400;
+  border-bottom: 1px solid #fde3b0;
+  color: #0f172a;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.priceNotice strong {
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.priceNoticeLink {
+  color: #0055d8;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+@media print {
+  .priceNotice {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

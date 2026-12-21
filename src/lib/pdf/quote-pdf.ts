@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import type { Quote } from '../db/types';
 import { getCategoryImage } from '../catalog/category-images';
+import { PRICE_NOTICE, PRICE_NOTICE_TITLE } from '../quote-notice';
 
 /**
  * Format date as DD-MM-YYYY (e.g. 18-09-2026)
@@ -300,7 +301,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   const bottomBarsHeight = orangeBarHeight + blueBarHeight;
 
   // Footer space at bottom (Terms & Conditions, Footer note, Signatory)
-  const footerReservedHeight = 100;
+  // (+22 pt over the original 100 for the price note above the terms)
+  const footerReservedHeight = 122;
   const tableBottom = 16 + footerReservedHeight + bottomBarsHeight;
   const totalItemAreaHeight = tableTop - headerHeight - tableBottom;
 
@@ -681,6 +683,40 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   // 7. FOOTER: TERMS & CONDITIONS, FOOTER NOTE, BANK DETAILS & SIGNATURE
   // ═══════════════════════════════════════════════════════════════════════════
   let footerY = blueY - 14;
+
+  // Price note (fixed wording, see lib/quote-notice.ts), wrapped to the table width
+  {
+    const size = 7.6;
+    const label = `${PRICE_NOTICE_TITLE}: `;
+    const labelW = textWidth(fontBold, label, size);
+    const words = PRICE_NOTICE.split(' ');
+    const lines: string[] = [];
+    let current = '';
+    for (const word of words) {
+      const next = current ? `${current} ${word}` : word;
+      const available = tableWidth - (lines.length === 0 ? labelW : 0);
+      if (textWidth(fontRegular, next, size) > available && current) {
+        lines.push(current);
+        current = word;
+      } else {
+        current = next;
+      }
+    }
+    if (current) lines.push(current);
+
+    drawText(label, { x: leftMargin, y: footerY, size, font: fontBold, color: vibrantOrange });
+    lines.slice(0, 2).forEach((line, i) => {
+      drawText(line, {
+        x: leftMargin + (i === 0 ? labelW : 0),
+        y: footerY,
+        size,
+        font: fontRegular,
+        color: textDark,
+      });
+      footerY -= 10;
+    });
+    footerY -= 4;
+  }
 
   // Terms and conditions title
   drawText('Terms & Conditions:', {

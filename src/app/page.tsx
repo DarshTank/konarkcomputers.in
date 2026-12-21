@@ -17,6 +17,7 @@ import {
 import { AnimatedSection } from "@/components/AnimatedSection/AnimatedSection";
 import { ClientsCarousel } from "@/components/ClientsCarousel/ClientsCarousel";
 import { GoogleReviews } from "@/components/GoogleReviews/GoogleReviews";
+import { WebSiteJsonLd } from "@/components/Seo/WebSiteJsonLd";
 import { HeroPcBuilderButton } from "@/components/HeroPcBuilderButton/HeroPcBuilderButton";
 import { BUSINESS } from "@/lib/business";
 import { YEARS_OF_EXPERIENCE } from "@/lib/constants";
@@ -26,14 +27,14 @@ import { OG_IMAGES } from "@/lib/seo";
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
   title: { absolute: "Computer & Laptop Repair in Rajkot Since 1999 | Konark Computers" },
-  description: `Computer & laptop repair in Rajkot since 1999. ${YEARS_OF_EXPERIENCE}+ years of trusted IT support, chip-level service & parts. Call +91 942 642 9416 for doorstep service.`,
+  description: `Laptop & computer repair in Rajkot since 1999. Same-day repair for common faults, doorstep service and warranty on repairs. Call ${BUSINESS.phoneDisplay}.`,
   alternates: {
     canonical: "/",
   },
   openGraph: {
     images: OG_IMAGES,
     title: { absolute: "Computer & Laptop Repair in Rajkot Since 1999 | Konark Computers" },
-    description: `Computer & laptop repair in Rajkot since 1999. ${YEARS_OF_EXPERIENCE}+ years of trusted IT support, chip-level service & parts. Call +91 942 642 9416.`,
+    description: `Laptop & computer repair in Rajkot since 1999. Same-day repair for common faults, doorstep service and warranty on repairs. Call ${BUSINESS.phoneDisplay}.`,
     url: "/",
   },
 };
@@ -158,6 +159,7 @@ export default function HomePage() {
   return (
     <>
       {/* ══════════ HERO ══════════ */}
+      <WebSiteJsonLd />
       <section className={styles.hero}>
         <div className={styles.heroGrid} />
         <div className={styles.heroGlow} />

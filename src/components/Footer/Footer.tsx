@@ -11,6 +11,7 @@ const quickLinks = [
   { href: "/services", label: "All Services" },
   { href: "/services/laptop-repair-rajkot", label: "Laptop Repair Rajkot" },
   { href: "/services/computer-repair-rajkot", label: "Computer Repair Rajkot" },
+  { href: "/services/wifi-router-setup-rajkot", label: "WiFi & Network Setup" },
   { href: "/products", label: "Parts Catalog" },
   { href: "/contact", label: "Contact & Location" },
   { href: "/sitemap", label: "Sitemap" },
@@ -21,9 +22,9 @@ const productLinks = [
   { label: "RAM Memory", href: "/products#ram" },
   { label: "USB Mouse", href: "/products#usb-mouse" },
   { label: "USB Keyboard", href: "/products#keyboard" },
-  { label: "Laptop Charger", href: "/products#laptop-charger" },
-  { label: "Laptop Screen", href: "/products#laptop-screen" },
-  { label: "Laptop Battery", href: "/products#laptop-battery" },
+  { label: "Laptop Charger", href: "/products/laptop-charger-rajkot" },
+  { label: "Laptop Screen", href: "/products/laptop-screen-replacement-rajkot" },
+  { label: "Laptop Battery", href: "/products/laptop-battery-rajkot" },
   { label: "Laptop Keyboard", href: "/products#laptop-keyboard" },
 ];
 

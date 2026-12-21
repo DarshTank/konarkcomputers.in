@@ -2,6 +2,7 @@ import tls from "tls";
 import type { Quote } from "./db/types";
 import { formatPaise } from "./pricing/calculator";
 import { EMAIL_LOGO } from "./email-logo";
+import { PRICE_NOTICE, PRICE_NOTICE_TITLE } from "./quote-notice";
 
 interface SendEmailParams {
   name: string;
@@ -384,6 +385,10 @@ export async function sendQuoteEmail({
             </tr>
           </tbody>
         </table>
+
+        <p style="margin: 0 0 20px 0; padding: 12px 14px; background: #fff7e6; border-left: 4px solid #ff9400; border-radius: 4px; font-size: 13px; line-height: 1.5; color: #1f2937;">
+          <strong>${PRICE_NOTICE_TITLE}:</strong> ${escapeHtml(PRICE_NOTICE)}
+        </p>
 
         <div style="text-align: center;">
           <a href="${quoteUrl}" class="cta-btn" target="_blank" style="color: #ffffff;">View Online Quotation &amp; Download PDF</a>
