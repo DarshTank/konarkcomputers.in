@@ -132,6 +132,7 @@ export default function ServicesPage() {
           { label: "Home", href: "/" },
           { label: "Services" },
         ]}
+        path="/services"
       />
 
       {/* ══════════ SERVICES GRID ══════════ */}

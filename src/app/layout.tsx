@@ -46,7 +46,12 @@ export const metadata: Metadata = {
   },
   openGraph: {
     siteName: "Konark Computers",
-    title: "Computer & Laptop Repair in Rajkot Since 1999 | Konark Computers",
+    // Template, so every page's share title ends in the brand the same way
+    // its <title> does. Pages set only their own part.
+    title: {
+      default: "Computer & Laptop Repair in Rajkot Since 1999 | Konark Computers",
+      template: "%s | Konark Computers",
+    },
     description: siteDescription,
     type: "website",
     locale: "en_IN",

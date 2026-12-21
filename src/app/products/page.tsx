@@ -129,6 +129,7 @@ export default async function ProductsPage() {
           { label: "Home", href: "/" },
           { label: "Products" },
         ]}
+        path="/products"
       />
 
       {/* ══════════ PRODUCTS GRID ══════════ */}
@@ -195,7 +196,7 @@ export default async function ProductsPage() {
                         }}
                       >
                         <Plus size={14} />
-                        Add to quote
+                        Add to PC Builder
                       </Link>
                     ) : (
                       <Link
@@ -234,7 +235,7 @@ export default async function ProductsPage() {
             <div className={styles.ctaContent}>
               <h2 className={styles.ctaTitle}>
                 {quoteEnabled
-                  ? "Need an immediate formal estimate? Build your quote online."
+                  ? "Need an instant price? Build your PC online with our PC Builder."
                   : "Need hardware pricing or laptop replacement parts in Rajkot?"}
               </h2>
               {quoteEnabled ? (
@@ -243,7 +244,7 @@ export default async function ProductsPage() {
                   className="btn btn--primary"
                   style={{ background: "var(--color-dark)", color: "var(--color-surface)" }}
                 >
-                  Instant Quotation Builder
+                  Open PC Builder
                   <ArrowRight size={16} />
                 </Link>
               ) : (

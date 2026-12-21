@@ -92,9 +92,9 @@ const ALL_SITEMAP_ITEMS: SitemapItem[] = [
   },
   {
     id: "quote-builder",
-    title: "Online Quotation Builder",
+    title: "PC Builder",
     path: "/quote",
-    description: "Interactive quote builder: pick parts or get a recommended PC build for your budget, with compatibility checks, live GST totals, and an instant PDF quotation.",
+    description: "Online PC Builder: pick parts or get a recommended PC build for your budget, with compatibility checks, live GST totals, and an instant PDF quotation.",
     category: "core",
     categoryLabel: "Core Pages",
     badge: "Interactive Tool",
@@ -543,7 +543,7 @@ export function SitemapView({ initialQuoteEnabled }: SitemapViewProps) {
                   gap: "5px",
                 }}
               >
-                <CheckCircle2 size={13} /> Quotation System Active (/quote)
+                <CheckCircle2 size={13} /> PC Builder Active (/quote)
               </span>
             ) : (
               <span
@@ -560,7 +560,7 @@ export function SitemapView({ initialQuoteEnabled }: SitemapViewProps) {
                   gap: "5px",
                 }}
               >
-                <AlertCircle size={13} /> Quotation System Offline
+                <AlertCircle size={13} /> PC Builder Offline
               </span>
             )}
           </div>
@@ -609,7 +609,7 @@ export function SitemapView({ initialQuoteEnabled }: SitemapViewProps) {
           <div className={styles.offlineNotice}>
             <AlertCircle size={20} className={styles.offlineNoticeIcon} />
             <div className={styles.offlineNoticeText}>
-              <strong>Note:</strong> The interactive quotation builder (<code>/quote</code>) is temporarily offline for maintenance or inventory updates. For immediate hardware pricing and repair estimates, please{" "}
+              <strong>Note:</strong> The PC Builder (<code>/quote</code>) is temporarily offline for maintenance or inventory updates. For immediate hardware pricing and repair estimates, please{" "}
               <Link href="/contact" className={styles.offlineNoticeLink}>
                 contact our workshop directly
               </Link>{" "}

@@ -97,7 +97,7 @@ const pageContent: LandingPageContent = {
     { label: "Laptop Repair in Rajkot", href: "/services/laptop-repair-rajkot" },
     { label: "RAM Memory Upgrades", href: "/products#ram" },
     { label: "Hard Disk & SSD Parts Catalog", href: "/products#hard-disk" },
-    { label: "Instant Quotation Builder", href: "/quote" },
+    { label: "PC Builder", href: "/quote" },
   ],
 };
 

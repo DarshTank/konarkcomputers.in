@@ -12,12 +12,12 @@ export const metadata: Metadata = {
   title: TITLE,
   description: DESCRIPTION,
   alternates: { canonical: "/privacy-policy" },
-  openGraph: { title: `${TITLE} | ${BUSINESS.name}`, description: DESCRIPTION, url: "/privacy-policy", images: OG_IMAGES },
+  openGraph: { title: TITLE, description: DESCRIPTION, url: "/privacy-policy", images: OG_IMAGES },
 };
 
 export default function PrivacyPolicyPage() {
   return (
-    <LegalDocument title={TITLE} breadcrumbLabel={TITLE} lastUpdated="12 December 2026">
+    <LegalDocument title={TITLE} breadcrumbLabel={TITLE} path="/privacy-policy" lastUpdated="12 December 2026">
       <p>
         {BUSINESS.name} (&quot;we&quot;, &quot;us&quot;) runs this website, {BUSINESS.siteUrl.replace(/^https?:\/\//, "")}, and a
         computer sales and repair workshop at {BUSINESS.address.full}. This policy explains what personal information we

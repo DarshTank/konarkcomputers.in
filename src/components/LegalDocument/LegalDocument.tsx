@@ -5,16 +5,20 @@ import styles from "./LegalDocument.module.css";
 interface LegalDocumentProps {
   title: string;
   breadcrumbLabel: string;
+  /** This page's path, for breadcrumb structured data (e.g. "/terms"). */
+  path: string;
   /** Shown as "Last updated: …". Change it whenever the text changes. */
   lastUpdated: string;
   children: ReactNode;
 }
 
 /** Shared layout for the privacy policy and terms pages. */
-export function LegalDocument({ title, breadcrumbLabel, lastUpdated, children }: LegalDocumentProps) {
+export function LegalDocument({ title, breadcrumbLabel, path, lastUpdated, children }: LegalDocumentProps) {
   return (
     <>
-      <PageHero title={title} breadcrumb={[{ label: "Home", href: "/" }, { label: breadcrumbLabel }]} />
+      <PageHero title={title} breadcrumb={[{ label: "Home", href: "/" }, { label: breadcrumbLabel }]}
+        path={path}
+      />
       <section className={styles.section}>
         <div className={`container ${styles.inner}`}>
           <article className={styles.card}>

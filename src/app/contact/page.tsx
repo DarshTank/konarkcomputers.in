@@ -37,6 +37,7 @@ export default function ContactPage() {
           { label: "Home", href: "/" },
           { label: "Contact" },
         ]}
+        path="/contact"
       />
 
       {/* ══════════ MAP ══════════ */}

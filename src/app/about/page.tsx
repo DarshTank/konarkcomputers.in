@@ -93,6 +93,7 @@ export default function AboutPage() {
           { label: "Home", href: "/" },
           { label: "About Us" },
         ]}
+        path="/about"
       />
 
       {/* ══════════ FOUNDER SECTION ══════════ */}

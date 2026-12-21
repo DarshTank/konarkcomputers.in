@@ -97,14 +97,38 @@
   flex-wrap: wrap;
 }
 
-@media (max-width: 480px) {
+/* PC Builder hero button: mobile-only */
+.heroCtas .heroPcBuilder {
+  display: none;
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+@media (max-width: 640px) {
   .heroCtas {
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
     width: 100%;
+    max-width: 420px;
+    margin-inline: auto;
   }
 
   .heroCtas :global(.btn) {
     width: 100%;
+    font-size: 0.75rem;
+    letter-spacing: 0.04em;
+    padding-inline: 0.75rem;
+    gap: 6px;
+  }
+
+  .heroCtas .heroPcBuilder {
+    display: inline-flex;
+  }
+
+  /* If PC Builder is turned off, the 3rd button spans the full row */
+  .heroCtas > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 }
 

@@ -39,7 +39,10 @@ export function QuoteBuilder({
   initialCategoryId = 'all',
   shuffleSeed,
   initialBrands = [],
+  intro,
 }: {
+  /** Server-rendered "how it works" block shown between the page hero and the builder. */
+  intro?: React.ReactNode;
   /** Brands in the starting category (empty for All Categories). */
   initialBrands?: QuoteBrandOption[];
   products: Product[];
@@ -349,14 +352,16 @@ export function QuoteBuilder({
   return (
     <div className={styles.quotePage}>
       <PageHero
-        title="Build Your Custom Computer Hardware Quote"
+        title="PC Builder: Build Your Custom PC Online"
         breadcrumb={[
           { label: 'Home', href: '/' },
-          { label: 'Quotation' },
+          { label: 'PC Builder' },
         ]}
       >
         <ReportIssue />
       </PageHero>
+
+      {intro}
 
       {/* Main 3-Column Workspace */}
       <div className={styles.quoteWorkspace}>

@@ -3,6 +3,7 @@ import { MapPin, Phone, Mail, Clock, Facebook, Instagram, Youtube, ArrowRight } 
 import { BUSINESS } from "@/lib/business";
 import styles from "./Footer.module.css";
 import { BackToTopButton } from "./BackToTopButton";
+import { FooterPcBuilderLink } from "./FooterPcBuilderLink";
 
 const quickLinks = [
   { href: "/", label: "Home" },
@@ -123,6 +124,7 @@ export function Footer() {
                 </Link>
               </li>
             ))}
+            <FooterPcBuilderLink className={styles.footerLink} />
           </ul>
 
           <h3 className={styles.columnTitle} style={{ marginTop: "var(--space-8)" }}>

@@ -119,7 +119,7 @@ export default async function QuoteViewPage({
         <div className={styles.topActionBar}>
           <Link href="/quote" className={styles.backLink}>
             <ArrowLeft size={16} />
-            Back to Quote Builder
+            Back to PC Builder
           </Link>
 
           <div className={styles.actionButtonGroup}>

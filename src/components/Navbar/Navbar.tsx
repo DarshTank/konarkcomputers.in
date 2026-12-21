@@ -13,7 +13,7 @@ const baseNavLinks = [
   { href: "/about", label: "Company" },
   { href: "/services", label: "Services" },
   { href: "/products", label: "Products" },
-  { href: "/quote", label: "Get a Quote", isQuote: true },
+  { href: "/quote", label: "PC Builder", isQuote: true },
   { href: "/contact", label: "Contact" },
 ];
 
@@ -90,9 +90,8 @@ export function Navbar() {
     };
   }, [pathname]);
 
-  const navLinks = baseNavLinks.filter(
-    (link) => !link.isQuote || (!PUBLIC_QUOTES_TEMPORARILY_DISABLED && quoteEnabled)
-  );
+  const showQuote = !PUBLIC_QUOTES_TEMPORARILY_DISABLED && quoteEnabled;
+  const navLinks = baseNavLinks.filter((link) => !link.isQuote || showQuote);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 40);
@@ -157,9 +156,10 @@ export function Navbar() {
                 href={link.href}
                 className={`${styles.navLink} ${
                   pathname === link.href ? styles.active : ""
-                }`}
+                } ${link.isQuote ? styles.navLinkNew : ""}`}
               >
                 {link.label}
+                {link.isQuote && <span className={styles.newBadge}>New</span>}
                 <span className={styles.navUnderline} />
               </Link>
             ))}
@@ -187,10 +187,11 @@ export function Navbar() {
           <button
             className={styles.menuBtn}
             onClick={() => setIsOpen(!isOpen)}
-            aria-label={isOpen ? "Close menu" : "Open menu"}
+            aria-label={isOpen ? "Close menu" : showQuote ? "Open menu (new: PC Builder)" : "Open menu"}
             aria-expanded={isOpen}
           >
             {isOpen ? <X size={24} /> : <Menu size={24} />}
+            {!isOpen && showQuote && <span className={styles.menuDot} aria-hidden="true" />}
           </button>
         </div>
       </header>
@@ -217,10 +218,20 @@ export function Navbar() {
               href={link.href}
               className={`${styles.drawerLink} ${
                 pathname === link.href ? styles.active : ""
-              }`}
+              } ${link.isQuote ? styles.drawerLinkNew : ""}`}
               style={{ animationDelay: `${i * 60}ms` }}
             >
-              {link.label}
+              {link.isQuote ? (
+                <>
+                  <span className={styles.drawerLinkRow}>
+                    {link.label}
+                    <span className={styles.newBadge}>New</span>
+                  </span>
+                  <span className={styles.drawerLinkSub}>Pick parts, get instant pricing</span>
+                </>
+              ) : (
+                link.label
+              )}
             </Link>
           ))}
           <div className={styles.drawerContact}>

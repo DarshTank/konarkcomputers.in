@@ -1,6 +1,12 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Phone, ArrowRight, Home, Wrench, Package, HelpCircle } from "lucide-react";
 import { BUSINESS } from "@/lib/business";
+
+export const metadata: Metadata = {
+  title: "Page Not Found",
+  robots: { index: false, follow: true },
+};
 
 export default function NotFound() {
   const quickLinks = [

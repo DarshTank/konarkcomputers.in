@@ -17,6 +17,7 @@ import {
 import { AnimatedSection } from "@/components/AnimatedSection/AnimatedSection";
 import { ClientsCarousel } from "@/components/ClientsCarousel/ClientsCarousel";
 import { GoogleReviews } from "@/components/GoogleReviews/GoogleReviews";
+import { HeroPcBuilderButton } from "@/components/HeroPcBuilderButton/HeroPcBuilderButton";
 import { BUSINESS } from "@/lib/business";
 import { YEARS_OF_EXPERIENCE } from "@/lib/constants";
 import styles from "./page.module.css";
@@ -198,6 +199,7 @@ export default function HomePage() {
                 <MapPin size={16} />
                 Location
               </a>
+              <HeroPcBuilderButton className={styles.heroPcBuilder} />
             </div>
           </AnimatedSection>
         </div>

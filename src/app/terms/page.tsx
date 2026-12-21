@@ -12,12 +12,12 @@ export const metadata: Metadata = {
   title: TITLE,
   description: DESCRIPTION,
   alternates: { canonical: "/terms" },
-  openGraph: { title: `${TITLE} | ${BUSINESS.name}`, description: DESCRIPTION, url: "/terms", images: OG_IMAGES },
+  openGraph: { title: TITLE, description: DESCRIPTION, url: "/terms", images: OG_IMAGES },
 };
 
 export default function TermsPage() {
   return (
-    <LegalDocument title={TITLE} breadcrumbLabel={TITLE} lastUpdated="12 December 2026">
+    <LegalDocument title={TITLE} breadcrumbLabel={TITLE} path="/terms" lastUpdated="12 December 2026">
       <p>
         These terms apply to your use of the {BUSINESS.name} website and the online quotations it provides. By using the
         website you agree to them. If you do not agree, please do not use the website.

@@ -4,21 +4,31 @@ import { getQuoteCatalogMetadata, getQuoteCategoryBrands, getQuoteProductPage } 
 import { isQuoteEnabled } from '@/lib/db/settings';
 import { QuoteProvider } from '@/contexts/QuoteContext';
 import { QuoteBuilder } from './components/QuoteBuilder';
+import { PcBuilderIntro, PcBuilderSeoContent } from './components/PcBuilderSeoContent';
 import { BUSINESS } from '@/lib/business';
 import { PRODUCTS_PER_PAGE } from './constants';
 import { OG_IMAGES } from '@/lib/seo';
 
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
-  title: 'Online PC Build & Hardware Quotation in Rajkot',
-  description: `Get an instant hardware quotation in Rajkot: pick parts or a recommended PC build for your budget, with compatibility checks, GST totals and a PDF.`,
+  title: 'PC Builder Rajkot: Build Your Custom PC Online',
+  description: `Build your custom PC online in Rajkot with the Konark Computers PC Builder: pick parts or a build for your budget, with compatibility checks, GST prices and a PDF quote.`,
+  keywords: [
+    'PC builder Rajkot',
+    'custom PC build Rajkot',
+    'gaming PC Rajkot',
+    'PC build price Rajkot',
+    'computer parts price Rajkot',
+    'online PC builder India',
+    'Konark Computers PC Builder',
+  ],
   alternates: {
     canonical: '/quote',
   },
   openGraph: {
     images: OG_IMAGES,
-    title: 'Online PC Build & Hardware Quotation in Rajkot | Konark Computers',
-    description: `Choose parts or get a recommended PC build for your budget, with compatibility checks, live GST totals and an instant PDF quotation from Konark Computers Rajkot.`,
+    title: 'PC Builder Rajkot: Build Your Custom PC Online',
+    description: `Choose parts or a recommended PC build for your budget, with compatibility checks, live GST-inclusive prices and an instant PDF quotation from Konark Computers, Rajkot.`,
     url: '/quote',
   },
 };
@@ -88,7 +98,9 @@ export default async function QuotePage({
         initialCategoryId={initialCategoryId}
         shuffleSeed={seed}
         initialBrands={initialBrands}
+        intro={<PcBuilderIntro />}
       />
+      <PcBuilderSeoContent />
     </QuoteProvider>
   );
 }
