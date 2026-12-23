@@ -7,6 +7,7 @@ export function LocalBusinessJsonLd() {
     name: BUSINESS.name,
     url: BUSINESS.siteUrl,
     image: `${BUSINESS.siteUrl}/kon.webp`,
+    logo: `${BUSINESS.siteUrl}/icon.png`,
     telephone: BUSINESS.phone,
     email: BUSINESS.email,
     foundingDate: `${BUSINESS.foundingYear}`,

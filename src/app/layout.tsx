@@ -34,11 +34,8 @@ export const metadata: Metadata = {
   },
   description: siteDescription,
   applicationName: "Konark Computers",
-  icons: {
-    icon: "/kon.webp",
-    shortcut: "/kon.webp",
-    apple: "/kon.webp",
-  },
+  // Icons come from src/app/favicon.ico, icon.png and apple-icon.png (square,
+  // as Google requires for the icon next to search results).
   authors: [{ name: "Omesh Tank" }],
   robots: {
     index: true,
