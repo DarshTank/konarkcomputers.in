@@ -1,0 +1,61 @@
+/* The call button's twin, on the left. Up to 1200px the cart panel sits under the
+   whole catalogue; on wider screens it is always beside it. */
+.button {
+  position: fixed;
+  left: 24px;
+  bottom: 24px;
+  z-index: 100;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border: 2px solid var(--color-white);
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-dark);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.28);
+  cursor: pointer;
+}
+
+.button:focus-visible {
+  outline: 3px solid var(--color-teal);
+  outline-offset: 2px;
+}
+
+.count {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border: 2px solid var(--color-white);
+  border-radius: var(--radius-full);
+  background: var(--color-dark);
+  color: var(--color-white);
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 20px;
+  text-align: center;
+}
+
+@media (max-width: 1200px) {
+  .button {
+    display: inline-flex;
+  }
+
+  /* Above the bar with the total, like the call button. */
+  :global(body):has([data-quote-bottom-bar]) .button {
+    bottom: 88px;
+  }
+}
+
+@media (max-width: 640px) {
+  .button {
+    left: 16px;
+    bottom: 16px;
+    width: 50px;
+    height: 50px;
+  }
+}

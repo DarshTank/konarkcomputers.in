@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getQuoteCatalogMetadata, getQuoteCategoryBrands, getQuoteProductPage } from '@/lib/db/catalog';
 import { isQuoteEnabled } from '@/lib/db/settings';
+import { getBudgetRanges } from '@/lib/builds/budget-ranges';
 import { QuoteProvider } from '@/contexts/QuoteContext';
 import { QuoteBuilder } from './components/QuoteBuilder';
 import { PcBuilderIntro, PcBuilderSeoContent } from './components/PcBuilderSeoContent';
@@ -12,7 +13,7 @@ import { OG_IMAGES } from '@/lib/seo';
 export const metadata: Metadata = {
   metadataBase: new URL(BUSINESS.siteUrl),
   title: 'PC Builder Rajkot: Build Your Custom PC Online',
-  description: `Build your custom PC online in Rajkot with the Konark Computers PC Builder: pick parts or a build for your budget, with compatibility checks, GST prices and a PDF quote.`,
+  description: `Build your custom PC online in Rajkot with the Konark Computers PC Builder: pick parts or a build for your budget, with compatibility checks, hardware price estimates and a PDF quote.`,
   keywords: [
     'PC builder Rajkot',
     'custom PC build Rajkot',
@@ -28,7 +29,7 @@ export const metadata: Metadata = {
   openGraph: {
     images: OG_IMAGES,
     title: 'PC Builder Rajkot: Build Your Custom PC Online',
-    description: `Choose parts or a recommended PC build for your budget, with compatibility checks, live GST-inclusive prices and an instant PDF quotation from Konark Computers, Rajkot.`,
+    description: `Choose parts or a recommended PC build for your budget, with compatibility checks, live hardware price estimates and an instant PDF quotation from Konark Computers, Rajkot.`,
     url: '/quote',
   },
 };
@@ -62,9 +63,10 @@ export default async function QuotePage({
 
   // Run together: the catalog is needed either way, and serialising these costs
   // an extra database round trip on every request.
-  const [isEnabled, catalog, allFirstPage] = await Promise.all([
+  const [isEnabled, catalog, budgetRanges, allFirstPage] = await Promise.all([
     isQuoteEnabled(),
     getQuoteCatalogMetadata(),
+    getBudgetRanges(),
     requestedCategory ? null : getQuoteProductPage(1, PRODUCTS_PER_PAGE, 'all', 'all', pageOptions),
   ]);
 
@@ -87,7 +89,6 @@ export default async function QuotePage({
       initialAttributes={catalog.attributes}
       initialRules={catalog.rules}
       initialTaxSettings={catalog.taxSettings}
-      initialServices={catalog.services}
     >
       {/* The first page is rendered on the server, so the grid is filled in the
           initial HTML instead of after hydration plus an API round trip. */}
@@ -98,6 +99,7 @@ export default async function QuotePage({
         initialCategoryId={initialCategoryId}
         shuffleSeed={seed}
         initialBrands={initialBrands}
+        budgetRanges={budgetRanges}
         intro={<PcBuilderIntro />}
       />
       <PcBuilderSeoContent />

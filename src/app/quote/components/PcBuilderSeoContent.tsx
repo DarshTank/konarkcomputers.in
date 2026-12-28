@@ -16,8 +16,8 @@ const STEPS = [
     text: "The PC Builder checks your parts against each other, so you don't end up with a CPU that doesn't fit the motherboard or RAM the board can't use.",
   },
   {
-    title: "See the full price, GST included",
-    text: "The total updates live with every part you add, including GST and our service charges.",
+    title: "See your hardware estimate",
+    text: "The hardware estimate updates live with every part you add. GST is extra, and service charges are added only if applicable.",
   },
   {
     title: "Get your official quotation",
@@ -28,11 +28,11 @@ const STEPS = [
 const FAQS = [
   {
     q: "What is the Konark Computers PC Builder?",
-    a: `It is a free online tool for building a custom desktop PC in Rajkot. You choose the components (or a recommended build for your budget), and it checks compatibility and shows the full price with GST, using the parts and prices from ${BUSINESS.name}.`,
+    a: `It is a free online tool for building a custom desktop PC in Rajkot. You choose the components (or a recommended build for your budget), and it checks compatibility and shows a hardware price estimate, using the parts and prices from ${BUSINESS.name}.`,
   },
   {
     q: "Are the prices in the PC Builder final?",
-    a: "Prices include GST at the applicable rate. They depend on stock availability, and each quotation is valid for the period printed on it. Call us to confirm availability before you visit.",
+    a: "No. They are estimates for the hardware parts only. GST will be charged extra, and service charges such as assembly or installation will be added only if applicable. Prices also depend on stock availability, and each quotation is valid for the period printed on it. Call us to confirm availability before you visit.",
   },
   {
     q: "Can I get a PC build for my budget?",
@@ -61,7 +61,7 @@ export function PcBuilderSeoContent() {
     applicationCategory: "UtilitiesApplication",
     operatingSystem: "Any (web browser)",
     description:
-      "Build a custom PC online in Rajkot: pick parts or a recommended build for your budget, with compatibility checks, live GST-inclusive pricing and an instant PDF quotation.",
+      "Build a custom PC online in Rajkot: pick parts or a recommended build for your budget, with compatibility checks, live hardware price estimates and an instant PDF quotation.",
     offers: { "@type": "Offer", price: "0", priceCurrency: "INR" },
     provider: { "@type": "ComputerStore", name: BUSINESS.name, url: BUSINESS.siteUrl },
   };
@@ -145,8 +145,8 @@ export function PcBuilderIntro() {
         </h2>
         <p className={styles.lead}>
           The {BUSINESS.name} PC Builder lets you plan a gaming, office or workstation PC from home.
-          Choose every part yourself or start from a build that fits your budget, see the exact price
-          with GST, and get an official quotation in minutes, from a Rajkot computer shop trusted
+          Choose every part yourself or start from a build that fits your budget, see a live
+          hardware price estimate, and get an official quotation in minutes, from a Rajkot computer shop trusted
           since {BUSINESS.foundingYear}.
         </p>
 

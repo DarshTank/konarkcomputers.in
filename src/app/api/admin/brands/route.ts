@@ -4,14 +4,23 @@ import { appendAudit, countDocs, deleteDoc, getDoc, listDocs, putDoc, putDocs } 
 import { readFailureResponse, writeFailureResponse } from '@/lib/db/responses';
 import { verifyAdminRequest, unauthorizedResponse } from '@/lib/auth/admin';
 import { brandInputSchema, brandUpdateSchema } from '@/lib/db/schemas';
-import { invalidateProductCaches } from '@/lib/db/product-cache';
+import { getCachedProducts, invalidateProductCaches } from '@/lib/db/product-cache';
 import type { Brand, Product } from '@/lib/db/types';
 
+/** Every brand, with the categories it has products in (`categoryIds`). */
 export async function GET(request: NextRequest) {
   const user = await verifyAdminRequest(request);
   if (!user) return unauthorizedResponse();
   try {
-    return NextResponse.json({ brands: await listDocs<Brand>('brands') });
+    const [brands, products] = await Promise.all([listDocs<Brand>('brands'), getCachedProducts()]);
+    const categoriesByBrand = new Map<string, Set<string>>();
+    for (const { brandId, categoryId } of products) {
+      const ids = categoriesByBrand.get(brandId) ?? new Set<string>();
+      categoriesByBrand.set(brandId, ids.add(categoryId));
+    }
+    return NextResponse.json({
+      brands: brands.map((brand) => ({ ...brand, categoryIds: [...(categoriesByBrand.get(brand.id) ?? [])] })),
+    });
   } catch (error) {
     return readFailureResponse('brands', error);
   }

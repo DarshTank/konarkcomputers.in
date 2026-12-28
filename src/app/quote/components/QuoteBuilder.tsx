@@ -9,11 +9,18 @@ import { QuoteSummary } from './QuoteSummary';
 import { QuoteSubmissionModal } from './QuoteSubmissionModal';
 import { ReportIssue } from './ReportIssue';
 import { ReplaceBuildDialog } from './ReplaceBuildDialog';
-import { Search, ArrowUpDown, RefreshCw, X } from 'lucide-react';
+import { EditCartDialog } from './EditCartDialog';
+import { FloatingCartButton } from './FloatingCartButton';
+import { ProductDetailsDialog } from './ProductDetailsDialog';
+import {
+  BUDGET_STEP_RUPEES,
+  type BudgetRanges,
+} from '@/lib/builds/price-points';
+import { ArrowRight, Pencil, Search, ArrowUpDown, RefreshCw, X } from 'lucide-react';
 import type { QuoteSort } from '@/lib/db/product-order';
 import type { QuoteBrandOption } from '@/lib/db/catalog';
 import { PageHero } from '@/components/PageHero/PageHero';
-import { formatPaise } from '@/lib/pricing/calculator';
+import { formatPaise, hardwarePricePaise } from '@/lib/pricing/calculator';
 import styles from '../page.module.css';
 import { PRODUCTS_PER_PAGE } from '../constants';
 
@@ -27,11 +34,15 @@ type RecommendedBuild = {
   parts: Product[];
   /** Parts only (the budget is measured against this). */
   totals: { grandTotalPaise: number };
-  /** Parts + service charges: what the cart and the quotation will show. */
-  totalsWithServices: { grandTotalPaise: number };
   budgetUsePct: number;
   isStretch: boolean;
 };
+
+/** Where a chosen build goes: the edit card first, or straight to the details form. */
+type BuildStep = 'edit' | 'details';
+
+/** A build's id is reused for other budgets; its parts say which PC it really is. */
+const buildKey = (build: RecommendedBuild) => build.parts.map((part) => part.id).join('|');
 
 export function QuoteBuilder({
   products: initialProducts,
@@ -39,9 +50,12 @@ export function QuoteBuilder({
   initialCategoryId = 'all',
   shuffleSeed,
   initialBrands = [],
+  budgetRanges,
   intro,
 }: {
   /** Server-rendered "how it works" block shown between the page hero and the builder. */
+  /** How far the suggested-PC slider reaches for each processor family. */
+  budgetRanges: BudgetRanges;
   intro?: React.ReactNode;
   /** Brands in the starting category (empty for All Categories). */
   initialBrands?: QuoteBrandOption[];
@@ -61,7 +75,7 @@ export function QuoteBuilder({
     getCompatibility,
     setBudgetPaise,
     refreshProducts,
-    totalsWithServices,
+    totals,
   } = useQuote();
 
   const [products, setProducts] = useState<Product[]>(initialProducts);
@@ -77,7 +91,14 @@ export function QuoteBuilder({
   // 'random' is the default "Sort by" (nothing chosen): a shuffled mix.
   const [sortBy, setSortBy] = useState<QuoteSort>('random');
   const [specFilters, setSpecFilters] = useState<Record<string, string[]>>({});
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  /** The open step on the way to a quotation: the items (`edit` or `cart`), then the details form. */
+  const [openStep, setOpenStep] = useState<BuildStep | 'cart' | null>(null);
+  const closeStep = () => setOpenStep(null);
+  /** Product shown in the details card, on top of either step. */
+  const [detailsProduct, setDetailsProduct] = useState<Product | null>(null);
+  /** The suggested PC now in the cart, perhaps edited since. */
+  const [cartBuildKey, setCartBuildKey] = useState<string | null>(null);
+  const catalogueRef = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(1);
   const [totalProducts, setTotalProducts] = useState(initialTotal);
   const [totalPages, setTotalPages] = useState(
@@ -97,14 +118,12 @@ export function QuoteBuilder({
   // PC generated at them just because they nudged the budget slider.
   const [showSuggestions, setShowSuggestions] = useState(false);
   /** A suggested PC waiting for the customer to confirm it may replace their parts. */
-  const [pendingBuild, setPendingBuild] = useState<RecommendedBuild | null>(null);
+  const [pendingBuild, setPendingBuild] = useState<{ build: RecommendedBuild; step: BuildStep } | null>(null);
   const cancelPendingBuild = useCallback(() => setPendingBuild(null), []);
-  const budgetMinRupees = 40000;
-  const budgetMaxRupees = 150000;
-  // The step has to divide the range exactly, or the top of the range sits off the
-  // step grid and the slider can never reach it. 15,000 stopped at 1,45,000 while the
-  // label promised 1,50,000; 10,000 lands on the maximum.
-  const budgetStepRupees = 10000;
+  // Worked out when the catalogue changes, not here (see lib/builds/budget-ranges.ts).
+  // Both ends are whole steps, so the slider can always reach them.
+  const { min: budgetMinRupees, max: budgetMaxRupees } = budgetRanges[platform];
+  const budgetStepRupees = BUDGET_STEP_RUPEES;
   const budgetOptions = Array.from(
     { length: Math.round((budgetMaxRupees - budgetMinRupees) / budgetStepRupees) + 1 },
     (_, index) => budgetMinRupees + index * budgetStepRupees
@@ -112,7 +131,9 @@ export function QuoteBuilder({
   // The slider only steers the suggestions. It becomes the quote's budget when the
   // customer selects one of the suggested PCs, never before, so someone picking
   // parts by hand gets no budget at all.
-  const [targetBudgetRupees, setTargetBudgetRupees] = useState(budgetMinRupees);
+  // Until the customer moves it, it stands at the lowest price of the range.
+  const [chosenBudgetRupees, setTargetBudgetRupees] = useState<number | null>(null);
+  const targetBudgetRupees = chosenBudgetRupees ?? budgetMinRupees;
   const selectedBudgetRupees = Math.min(
     budgetMaxRupees,
     Math.max(
@@ -268,26 +289,57 @@ export function QuoteBuilder({
   };
 
   /**
-   * Puts a suggested build into the quote cart and opens the same details form a
-   * hand-picked selection uses, so both routes produce one quote and one emailed PDF.
+   * Puts a suggested build into the quote cart and opens the edit card, or the same
+   * details form a hand-picked selection uses, so every route produces one quote and
+   * one emailed PDF.
    */
-  const handleSelectBuild = (build: RecommendedBuild) => {
+  const handleChooseBuild = (build: RecommendedBuild, step: BuildStep) => {
+    // This PC is already in the cart: go on editing it rather than start over.
+    const isInCart = cart.length > 0 && cartBuildKey === buildKey(build);
+    const isUnchanged =
+      isInCart &&
+      cart.length === build.parts.length &&
+      cart.every((item) => item.qty === 1 && build.parts.some((part) => part.id === item.product.id));
+    if (isInCart && (step === 'edit' || isUnchanged)) {
+      setOpenStep(step);
+      return;
+    }
     // A complete PC replaces the cart rather than piling on top of it, but the
     // customer's own picks are theirs to lose, so never discard them silently.
     if (cart.length > 0) {
-      setPendingBuild(build);
+      setPendingBuild({ build, step });
       return;
     }
-    applyBuild(build);
+    applyBuild(build, step);
   };
 
-  const applyBuild = (build: RecommendedBuild) => {
+  const applyBuild = (build: RecommendedBuild, step: BuildStep) => {
     setPendingBuild(null);
     clearQuote();
     build.parts.forEach((part) => addToQuote(part, 1));
     // Picking a suggested PC is what fixes the budget for this quotation.
     setBudgetPaise(targetBudgetPaise);
-    setIsModalOpen(true);
+    setCartBuildKey(buildKey(build));
+    setOpenStep(step);
+  };
+
+  // An emptied cart no longer holds the suggested PC.
+  useEffect(() => {
+    if (cart.length === 0 && openStep === null) setCartBuildKey(null);
+  }, [cart.length, openStep]);
+
+  /** Closes the open card and brings the customer to the parts catalogue. */
+  const goToCatalogue = () => {
+    closeStep();
+    // After the card has closed and the page can scroll again.
+    setTimeout(() => catalogueRef.current?.scrollIntoView({ block: 'start' }), 50);
+  };
+
+  /** From the cart: stay at the same product, unless the catalogue is still further down. */
+  const continueShopping = () => {
+    const top = catalogueRef.current?.getBoundingClientRect().top ?? 0;
+    if (top > window.innerHeight / 2) goToCatalogue();
+    else closeStep();
   };
 
   // Filter & Sort Products
@@ -366,7 +418,10 @@ export function QuoteBuilder({
       {/* Main 3-Column Workspace */}
       <div className={styles.quoteWorkspace}>
         <div className={styles.quoteSetup}>
-            <section className={styles.buildRecommendations} aria-labelledby="build-recommendations-title">
+            <section
+              className={`${styles.buildRecommendations} ${showSuggestions ? '' : styles.buildPromo}`}
+              aria-labelledby="build-recommendations-title"
+            >
               <div className={styles.buildRecommendationHeader}>
                 <div>
                   <span className={styles.sectionEyebrow}>Complete PC suggestions</span>
@@ -405,6 +460,7 @@ export function QuoteBuilder({
                     onClick={() => setShowSuggestions(true)}
                   >
                     Suggest complete PCs
+                    <ArrowRight size={20} aria-hidden="true" />
                   </button>
                   <span>Prefer to choose your own parts? Carry on to the catalogue below.</span>
                 </div>
@@ -416,7 +472,7 @@ export function QuoteBuilder({
                     <div>
                       <strong>Set a build budget</strong>
                       <span>
-                        Choose a target from ₹40,000 to ₹1,50,000. It is set on your quote when you pick a PC.
+                        Choose a target from ₹{budgetMinRupees.toLocaleString('en-IN')} to ₹{budgetMaxRupees.toLocaleString('en-IN')}. It is set on your quote when you pick a PC.
                       </span>
                     </div>
                     <div className={styles.budgetControls}>
@@ -469,7 +525,7 @@ export function QuoteBuilder({
                             </div>
                             {/* The same total the cart and the quotation will show. */}
                             <div className={styles.buildPrice}>
-                              <strong>{formatPaise(build.totalsWithServices.grandTotalPaise)}</strong>
+                              <strong>{formatPaise(build.totals.grandTotalPaise)}</strong>
                             </div>
                           </div>
                           <p className={styles.buildRange}>
@@ -479,17 +535,26 @@ export function QuoteBuilder({
                             {build.parts.map((part) => (
                               <li key={part.id}>
                                 <span>{part.name}</span>
-                                <strong>{formatPaise(part.pricing.pricePaise)}</strong>
+                                <strong>{formatPaise(hardwarePricePaise(part.pricing))}</strong>
                               </li>
                             ))}
                           </ul>
-                          <button
-                            type="button"
-                            className={styles.selectBuildButton}
-                            onClick={() => handleSelectBuild(build)}
-                          >
-                            Select this PC &amp; get quotation
-                          </button>
+                          <div className={styles.buildActions}>
+                            <button
+                              type="button"
+                              className={styles.editBuildButton}
+                              onClick={() => handleChooseBuild(build, 'edit')}
+                            >
+                              <Pencil size={16} aria-hidden="true" /> Edit this PC
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.selectBuildButton}
+                              onClick={() => handleChooseBuild(build, 'details')}
+                            >
+                              Select this PC &amp; get quotation
+                            </button>
+                          </div>
                         </article>
                       ))}
                     </div>
@@ -508,7 +573,7 @@ export function QuoteBuilder({
 
         </div>
 
-        <div className={styles.mainContainer}>
+        <div className={styles.mainContainer} ref={catalogueRef}>
           {/* Left Sidebar */}
           <QuoteSidebar
             selectedCategoryId={selectedCategoryId}
@@ -689,26 +754,51 @@ export function QuoteBuilder({
           </main>
 
           {/* Right Sticky Summary Drawer */}
-          <QuoteSummary onOpenForm={() => setIsModalOpen(true)} />
+          <QuoteSummary onOpenForm={() => setOpenStep('details')} />
         </div>
       </div>
 
-      {/* Submission Modal */}
-      <QuoteSubmissionModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
+      <FloatingCartButton onOpen={() => setOpenStep('cart')} />
+
+      {/* Step 1: check or edit the items */}
+      <EditCartDialog
+        isOpen={openStep === 'edit' || openStep === 'cart'}
+        asCart={openStep === 'cart'}
+        onClose={closeStep}
+        onAddMore={openStep === 'cart' ? continueShopping : goToCatalogue}
+        onContinue={() => setOpenStep('details')}
+        onViewDetails={setDetailsProduct}
+      />
+
+      {/* Step 2: the customer's details */}
+      <QuoteSubmissionModal
+        isOpen={openStep === 'details'}
+        onClose={closeStep}
+        onEditItems={() => setOpenStep('edit')}
+        onViewDetails={setDetailsProduct}
+      />
+
+      {detailsProduct && (
+        <ProductDetailsDialog
+          key={detailsProduct.id}
+          product={detailsProduct}
+          onClose={() => setDetailsProduct(null)}
+        />
+      )}
 
       {pendingBuild && (
         <ReplaceBuildDialog
           current={{
             itemCount: cart.reduce((sum, item) => sum + item.qty, 0),
-            totalPaise: totalsWithServices.grandTotalPaise,
+            totalPaise: totals.grandTotalPaise,
           }}
           next={{
             title: `${platform === 'intel' ? 'Intel' : 'Ryzen'} complete PC`,
-            profile: pendingBuild.profileId,
-            partCount: pendingBuild.parts.length,
-            totalPaise: pendingBuild.totalsWithServices.grandTotalPaise,
+            profile: pendingBuild.build.profileId,
+            partCount: pendingBuild.build.parts.length,
+            totalPaise: pendingBuild.build.totals.grandTotalPaise,
           }}
-          onConfirm={() => applyBuild(pendingBuild)}
+          onConfirm={() => applyBuild(pendingBuild.build, pendingBuild.step)}
           onCancel={cancelPendingBuild}
         />
       )}

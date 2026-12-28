@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { getQuoteByToken } from '@/lib/db/quotes';
 import { getCompanySettings } from '@/lib/db/settings';
-import type { Quote } from '@/lib/db/types';
+import { formatShopDate } from '@/lib/shop-date';
 import { formatPaise } from '@/lib/pricing/calculator';
 import { getCategoryImage } from '@/lib/catalog/category-images';
 import {
@@ -12,7 +12,7 @@ import {
   ArrowLeft,
   PhoneCall,
 } from 'lucide-react';
-import { PRICE_NOTICE, PRICE_NOTICE_TITLE } from '@/lib/quote-notice';
+import { CHARGES_NOTICE, CHARGES_NOTICE_TITLE, PRICE_NOTICE, PRICE_NOTICE_TITLE } from '@/lib/quote-notice';
 import styles from './page.module.css';
 
 export const metadata: Metadata = {
@@ -25,14 +25,6 @@ export const metadata: Metadata = {
 
 export const dynamic = 'force-dynamic';
 
-function formatDateDDMMYYYY(seconds?: number): string {
-  const d = seconds ? new Date(seconds * 1000) : new Date();
-  const day = String(d.getDate()).padStart(2, '0');
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const year = d.getFullYear();
-  return `${day}-${month}-${year}`;
-}
-
 export default async function QuoteViewPage({
   params,
 }: {
@@ -44,7 +36,7 @@ export default async function QuoteViewPage({
     notFound();
   }
 
-  const quote: Quote | null = await getQuoteByToken(token);
+  const quote = await getQuoteByToken(token);
 
   if (!quote) {
     notFound();
@@ -59,7 +51,7 @@ export default async function QuoteViewPage({
     footerNote: companySettings.footerNote || quote.companySnapshot?.footerNote,
   };
 
-  const dateStr = formatDateDDMMYYYY(quote.createdAt?.seconds);
+  const dateStr = formatShopDate(quote.createdAt?.seconds);
 
   // WhatsApp share link
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.konarkcomputers.in';
@@ -67,45 +59,13 @@ export default async function QuoteViewPage({
   const whatsappMsg = encodeURIComponent(
     `Hello Konark Computers, here is my quotation ${quote.quoteNumber} for ${formatPaise(
       quote.totals.grandTotalPaise
-    )}: ${quoteUrl}`
+    )} (hardware estimate, GST extra): ${quoteUrl}`
   );
   const whatsappUrl = `https://api.whatsapp.com/send?phone=919426429416&text=${whatsappMsg}`;
 
-  // Service charges are billed lines and must be listed, or the rows shown
-  // here will not add up to the grand total printed below them.
-  // Rate is taken from the quote's own tax snapshot, so an old quotation keeps
-  // printing the rate it was issued under if the shop's default ever changes.
-  // When prices include GST the tax is already inside the line totals above,
-  // so the rows below are a breakdown, not extra charges. Saying so is the
-  // difference between a document that adds up and one that looks wrong.
-  const allLinesInclusive = [...quote.items, ...(quote.serviceItems ?? [])]
-    .every((item) => item.priceIncludesGst);
-  const taxSuffix = allLinesInclusive ? ' - included above' : '';
-
-  const gstPercent = (quote.taxSnapshot?.defaultGstRateBps ?? 1800) / 100;
-  const halfGstPercent = gstPercent / 2;
-
-  // CGST/SGST (or IGST) are listed as rows of the table, the same as parts and
-  // service charges, so the sheet reads as one continuous list of what is being
-  // billed rather than hiding the tax in a separate block.
-  const taxRows: Array<{ label: string; amountPaise: number }> =
-    quote.totals.igstPaise > 0
-      ? [{ label: `IGST (${gstPercent}%)${taxSuffix}`, amountPaise: quote.totals.igstPaise }]
-      : [
-          { label: `CGST (${halfGstPercent}%)${taxSuffix}`, amountPaise: quote.totals.cgstPaise },
-          { label: `SGST (${halfGstPercent}%)${taxSuffix}`, amountPaise: quote.totals.sgstPaise },
-        ];
-  if (quote.totals.roundOffPaise !== 0) {
-    taxRows.push({ label: 'Round Off', amountPaise: quote.totals.roundOffPaise });
-  }
-
-  const billedRows = [
-    ...quote.items.map((item) => ({ item, isService: false })),
-    ...(quote.serviceItems ?? []).map((item) => ({ item, isService: true })),
-  ];
-
-  // Fill up to 8 rows to reproduce signature sheet proportions
-  const totalBilledRows = billedRows.length + taxRows.length;
+  // The parts and nothing else: GST, service charges and the round-off are never
+  // shown here. Fill up to 8 rows to reproduce signature sheet proportions
+  const totalBilledRows = quote.items.length;
   const targetRowsCount = Math.max(8, totalBilledRows);
   const emptyRowsCount = targetRowsCount - totalBilledRows;
 
@@ -178,11 +138,6 @@ export default async function QuoteViewPage({
               <div className={styles.companyMetaText}>
                 Phone: <strong>{company.phone}</strong> &nbsp;|&nbsp; Email: <strong>{company.email}</strong>
               </div>
-              {company.gstin && (
-                <div className={styles.companyGstin}>
-                  GSTIN: {company.gstin}
-                </div>
-              )}
             </div>
           </div>
 
@@ -215,13 +170,8 @@ export default async function QuoteViewPage({
             </thead>
             <tbody>
               {/* Product Rows */}
-              {billedRows.map(({ item, isService }, idx) => {
-                // Products fall back to their category illustration; service
-                // charges are not goods, so their cell is left empty rather
-                // than filled with a stand-in picture.
-                const rowImage = isService
-                  ? null
-                  : item.imageUrl || getCategoryImage(item.categoryId);
+              {quote.items.map((item, idx) => {
+                const rowImage = item.imageUrl || getCategoryImage(item.categoryId);
                 const lineTotalPaise =
                   item.lineTotalPaise ?? ((item.unitPricePaise || 0) * (item.qty || 1));
                 const unitPricePaise =
@@ -248,7 +198,7 @@ export default async function QuoteViewPage({
                           className={styles.productImgThumb}
                           loading="eager"
                         />
-                      ) : isService ? null : (
+                      ) : (
                         <div className={styles.placeholderImg}>ITEM</div>
                       )}
                     </td>
@@ -278,27 +228,6 @@ export default async function QuoteViewPage({
                 );
               })}
 
-              {/* Tax rows, listed like any other billed line */}
-              {taxRows.map((row) => (
-                <tr key={row.label} className={styles.itemTr}>
-                  <td className={styles.imgTd}></td>
-                  <td className={styles.productTd}>
-                    <div className={styles.productTitle}>{row.label}</div>
-                  </td>
-                  <td className={styles.rateTd}>
-                    <div className={styles.rateCellWrap}>
-                      <div className={styles.itemLineTotal}>
-                        {row.amountPaise < 0 ? '- ' : ''}₹{' '}
-                        {(Math.abs(row.amountPaise) / 100).toLocaleString('en-IN', {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}
-                      </div>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-
               {/* Empty Rows completing sheet height */}
               {Array.from({ length: emptyRowsCount }).map((_, i) => (
                 <tr key={`empty-${i}`} className={styles.emptyTr}>
@@ -318,7 +247,7 @@ export default async function QuoteViewPage({
             </div>
 
             <div className={styles.taxNoteText}>
-              With GST
+              Hardware Estimate (GST Extra)
             </div>
 
             <div className={styles.grandTotalText}>
@@ -345,6 +274,10 @@ export default async function QuoteViewPage({
             <div className={styles.blueFooterFounder}>
               Omesh Tank
             </div>
+          </div>
+
+          <div className={styles.priceNotice} role="note">
+            <strong>{CHARGES_NOTICE_TITLE}:</strong> {CHARGES_NOTICE}
           </div>
 
           {/* Price disclaimer: fixed wording, not editable, shown on every quotation */}

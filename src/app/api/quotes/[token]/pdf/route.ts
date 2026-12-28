@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getQuoteByToken } from '@/lib/db/quotes';
 import { getCompanySettings } from '@/lib/db/settings';
 import { generateQuotePdf } from '@/lib/pdf/quote-pdf';
-import type { Quote } from '@/lib/db/types';
+import type { CustomerQuote } from '@/lib/pricing/customer-quote';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +24,7 @@ export async function GET(
 
     // Merge live company settings so admin edits to Terms & Conditions or Header immediately reflect
     const companySettings = await getCompanySettings();
-    const effectiveQuote: Quote = {
+    const effectiveQuote: CustomerQuote = {
       ...quote,
       companySnapshot: {
         ...companySettings,

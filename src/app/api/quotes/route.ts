@@ -12,13 +12,14 @@ import type {
   CompatibilityRule,
   ServiceItem,
 } from '@/lib/db/types';
-import { calculateTotals, type LineItem } from '@/lib/pricing/calculator';
+import { calculateAdminPricing, calculateEstimate } from '@/lib/pricing/calculator';
 import { resolveAppliedServices } from '@/lib/pricing/applied-services';
 import {
   validateCartConflicts,
 } from '@/lib/compat/engine';
 import { generateQuotePdf } from '@/lib/pdf/quote-pdf';
 import { sendQuoteEmail } from '@/lib/mailer';
+import { shopYear } from '@/lib/shop-date';
 import { isQuoteEnabled, getCompanySettings, getTaxSettings } from '@/lib/db/settings';
 import { saveQuote } from '@/lib/db/quotes';
 import { checkSharedRateLimit, rateLimitKey, QUOTE_API_POLICY } from '@/lib/rate-limit';
@@ -93,7 +94,16 @@ export async function POST(request: NextRequest) {
     for (const item of submission.items) {
       const product = productsById.get(item.productId);
 
-      if (!product || !product.isActive || !brandVisible(product)) {
+      // The same products the catalogue offers: an id alone must not get a price
+      // for one that is hidden, unpublished or not priced yet.
+      if (
+        !product ||
+        !product.isActive ||
+        product.isPublished !== true ||
+        product.pricing.priceSet === false ||
+        !(product.pricing.pricePaise > 0) ||
+        !brandVisible(product)
+      ) {
         return NextResponse.json(
           { error: `Product ${item.productId} is no longer available.` },
           { status: 400 }
@@ -137,28 +147,24 @@ export async function POST(request: NextRequest) {
     const cartConflictResult = validateCartConflicts(compatCart, categories, attributes, rules);
     const warnings: string[] = [...cartConflictResult.warnings];
 
-    // Compute line items with server pricing (Ignore client prices!)
-    const lineItemsToCalc: LineItem[] = productSnapshots.map((p, idx) => ({
-      productId: p.id,
+    // Priced from the database (client prices are ignored). This estimate, for
+    // hardware before GST, is the only price the customer is given.
+    const pricedItems = productSnapshots.map((p, idx) => ({
       qty: submission.items[idx].qty,
-      unitPricePaise: p.pricing.pricePaise,
-      priceIncludesGst: p.pricing.priceIncludesGst,
-      gstRateBps: p.pricing.gstRateBps,
-      hsnCode: p.pricing.hsnCode,
+      pricing: p.pricing,
     }));
+    const estimate = calculateEstimate(pricedItems, taxSettings.roundOff);
 
-    // The applied service charges are decided here, not by the client: the
-    // customer is never offered a choice, so accepting ids from the browser
-    // would only create a way to bill a quote differently from the rule the
-    // builder told the customer about.
+    // Services only feed the admin's final price, and only when they apply: a
+    // complete PC needs assembly, a keyboard on its own does not.
     let serviceSnapshots: ServiceItem[] = [];
     try {
       serviceSnapshots = resolveAppliedServices(
-        await listDocs<ServiceItem>('services', { eq: { is_active: true } })
+        await listDocs<ServiceItem>('services', { eq: { is_active: true } }),
+        productSnapshots.map((p) => p.categoryId)
       );
     } catch (e) {
-      // A quotation priced for parts alone is wrong, so fail rather than
-      // silently under-bill.
+      // Fail rather than store a final price that silently misses a service.
       console.error('Failed to load service charges:', e);
       return NextResponse.json(
         { error: 'Quotation service is temporarily unavailable because service charges could not be loaded.' },
@@ -166,36 +172,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const serviceLineItems: LineItem[] = serviceSnapshots.map((service) => ({
-      productId: service.id,
-      qty: 1,
-      unitPricePaise: service.pricePaise,
-      priceIncludesGst: service.priceIncludesGst,
-      gstRateBps: service.gstRateBps,
-      hsnCode: service.sacCode,
-    }));
-
-    // Parts and services are costed in one pass so the round-off is applied
-    // once to the real sum rather than twice to two partial totals.
-    const calculated = calculateTotals([...lineItemsToCalc, ...serviceLineItems], {
-      shopStateCode: taxSettings.shopStateCode || 24,
-      customerStateCode: submission.customer.stateCode,
-      roundOff: taxSettings.roundOff,
-    });
-
-    // Parts-only figure, used for the budget verdict so the stored quote agrees
-    // with the parts total the customer was shown in the builder sidebar.
-    const partsOnly = calculateTotals(lineItemsToCalc, {
-      shopStateCode: taxSettings.shopStateCode || 24,
-      customerStateCode: submission.customer.stateCode,
+    const adminPricing = calculateAdminPricing(pricedItems, serviceSnapshots, {
+      isSameState: (taxSettings.shopStateCode || 24) === submission.customer.stateCode,
       roundOff: taxSettings.roundOff,
     });
 
     // Build frozen item snapshots
-    const productLines = calculated.lines.slice(0, productSnapshots.length);
-    const serviceLines = calculated.lines.slice(productSnapshots.length);
-
-    const itemsSnapshot: QuoteItemSnapshot[] = productLines.map((line, idx) => {
+    const itemsSnapshot: QuoteItemSnapshot[] = estimate.lines.map((line, idx) => {
       const prod = productSnapshots[idx];
       const cat = categories.find((c) => c.id === prod.categoryId);
       const specsSummary = Object.entries(prod.specs)
@@ -219,19 +202,19 @@ export async function POST(request: NextRequest) {
         warrantyMonths: prod.warrantyMonths,
         qty: line.qty,
         unitPricePaise: line.unitPricePaise,
-        priceIncludesGst: line.priceIncludesGst,
-        gstRateBps: line.gstRateBps,
-        hsnCode: line.hsnCode,
-        taxablePaise: line.taxablePaise,
-        cgstPaise: line.cgstPaise,
-        sgstPaise: line.sgstPaise,
-        igstPaise: line.igstPaise,
+        priceIncludesGst: false,
+        gstRateBps: prod.pricing.gstRateBps,
+        hsnCode: prod.pricing.hsnCode,
+        taxablePaise: line.lineTotalPaise,
+        cgstPaise: 0,
+        sgstPaise: 0,
+        igstPaise: 0,
         lineTotalPaise: line.lineTotalPaise,
       };
     });
 
     // Generate Quote Number: KQ-{YYYY}-{0001}
-    const currentYear = new Date().getFullYear();
+    const currentYear = shopYear();
     // Atomic and gap-free per year (see supabase/migrations). Never invent a
     // number on failure: quote numbers are unique, and a guess could collide.
     let quoteNumber: string;
@@ -250,7 +233,7 @@ export async function POST(request: NextRequest) {
     const validityDays = taxSettings.quoteValidityDays || 7;
     const validUntilSec = nowSec + validityDays * 24 * 60 * 60;
     const overBudget = submission.budgetPaise !== undefined &&
-      partsOnly.grandTotalPaise > submission.budgetPaise;
+      estimate.grandTotalPaise > submission.budgetPaise;
     const selectedSwaps = (submission.selectedSwaps || []).map((swap) => ({
       ...swap,
       selectedAt: { seconds: nowSec, nanoseconds: 0 },
@@ -272,39 +255,18 @@ export async function POST(request: NextRequest) {
         gstin: submission.customer.gstin || undefined,
       },
       items: itemsSnapshot,
-      serviceItems: serviceLines.map((line, idx): QuoteItemSnapshot => {
-        const service = serviceSnapshots[idx];
-        return {
-          productId: service.id,
-          sku: service.sacCode,
-          name: service.name,
-          categoryName: 'Service',
-          brandName: 'Konark Computers',
-          specsSummary: `SAC ${service.sacCode}`,
-          condition: 'new',
-          warrantyMonths: 0,
-          qty: line.qty,
-          unitPricePaise: line.unitPricePaise,
-          priceIncludesGst: line.priceIncludesGst,
-          gstRateBps: line.gstRateBps,
-          hsnCode: line.hsnCode,
-          taxablePaise: line.taxablePaise,
-          cgstPaise: line.cgstPaise,
-          sgstPaise: line.sgstPaise,
-          igstPaise: line.igstPaise,
-          lineTotalPaise: line.lineTotalPaise,
-        };
-      }),
+      pricingBasis: 'hardware-only',
+      adminPricing,
       taxSnapshot: taxSettings,
       companySnapshot: companySettings,
       totals: {
-        subtotalPaise: calculated.subtotalPaise,
-        taxablePaise: calculated.taxablePaise,
-        cgstPaise: calculated.cgstPaise,
-        sgstPaise: calculated.sgstPaise,
-        igstPaise: calculated.igstPaise,
-        roundOffPaise: calculated.roundOffPaise,
-        grandTotalPaise: calculated.grandTotalPaise,
+        subtotalPaise: estimate.subtotalPaise,
+        taxablePaise: estimate.subtotalPaise,
+        cgstPaise: 0,
+        sgstPaise: 0,
+        igstPaise: 0,
+        roundOffPaise: estimate.roundOffPaise,
+        grandTotalPaise: estimate.grandTotalPaise,
       },
       deviceContext: submission.deviceContext,
       catalogVersion: catalogSnapshot.catalogVersion,
@@ -313,7 +275,7 @@ export async function POST(request: NextRequest) {
         platform: submission.platform || 'intel',
         budgetPaise: submission.budgetPaise,
         profileId: submission.profileId,
-        baseBuildTotalPaise: partsOnly.grandTotalPaise,
+        baseBuildTotalPaise: estimate.grandTotalPaise,
         overBudget,
         catalogVersion: catalogSnapshot.catalogVersion,
         selectedSwaps,

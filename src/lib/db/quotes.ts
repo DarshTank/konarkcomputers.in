@@ -1,5 +1,6 @@
-import { appendAudit, getDoc, listDocs, putDoc } from './store';
+import { appendAudit, deleteDoc, getDoc, listDocs, putDoc } from './store';
 import type { Quote, QuoteStatus, QuoteStatusEntry } from './types';
+import { toCustomerQuote, type CustomerQuote } from '../pricing/customer-quote';
 
 /**
  * Save a generated quotation. Throws if it could not be stored: the caller
@@ -9,10 +10,10 @@ export async function saveQuote(quote: Quote): Promise<void> {
   await putDoc('quotes', quote.id, quote as unknown as Record<string, unknown>);
 }
 
-/** A quote by its public (unguessable) token, or null. */
-export async function getQuoteByToken(token: string): Promise<Quote | null> {
+/** A quote by its public (unguessable) token, as the customer may see it, or null. */
+export async function getQuoteByToken(token: string): Promise<CustomerQuote | null> {
   const [quote] = await listDocs<Quote>('quotes', { eq: { public_token: token }, limit: 1 });
-  return quote ?? null;
+  return quote ? toCustomerQuote(quote) : null;
 }
 
 /** A quote by its internal id, or null. */
@@ -59,6 +60,22 @@ export async function updateQuote(
   });
 
   return updated;
+}
+
+/** Permanently delete a quote, keeping a copy in the audit log. False if there is no such quote. */
+export async function deleteQuote(id: string, deletedBy = 'admin'): Promise<boolean> {
+  const before = await getQuoteById(id);
+  if (!before) return false;
+  await deleteDoc('quotes', id);
+  await appendAudit({
+    who: deletedBy,
+    action: 'delete',
+    collection: 'quotes',
+    docId: id,
+    before,
+    timestamp: { seconds: Math.floor(Date.now() / 1000), nanoseconds: 0 },
+  });
+  return true;
 }
 
 /** Most recent quotes first, for the admin backoffice. */

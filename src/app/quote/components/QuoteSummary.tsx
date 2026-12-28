@@ -2,10 +2,10 @@
 
 import React from 'react';
 import { useQuote } from '@/contexts/QuoteContext';
-import { formatPaise } from '@/lib/pricing/calculator';
+import { formatPaise, hardwarePricePaise } from '@/lib/pricing/calculator';
 import Link from 'next/link';
 import { Trash2, ArrowRight, ShoppingCart, Minus, Plus, Info } from 'lucide-react';
-import { PRICE_NOTICE_SHORT } from '@/lib/quote-notice';
+import { CHARGES_NOTICE_SHORT, PRICE_NOTICE_SHORT } from '@/lib/quote-notice';
 import styles from '../page.module.css';
 
 export function QuoteSummary({ onOpenForm }: { onOpenForm: () => void }) {
@@ -13,7 +13,7 @@ export function QuoteSummary({ onOpenForm }: { onOpenForm: () => void }) {
     cart,
     removeFromQuote,
     updateQty,
-    totalsWithServices: grand,
+    totals,
     clearQuote,
   } = useQuote();
 
@@ -52,7 +52,8 @@ export function QuoteSummary({ onOpenForm }: { onOpenForm: () => void }) {
         <div className={styles.summaryScroll}>
         <div className={styles.summaryItemList}>
           {cart.map((item) => {
-            const lineTotal = item.product.pricing.pricePaise * item.qty;
+            const unitPrice = hardwarePricePaise(item.product.pricing);
+            const lineTotal = unitPrice * item.qty;
             return (
               <div key={item.product.id} className={styles.summaryItem}>
                 <div className={styles.summaryItemTop}>
@@ -81,7 +82,7 @@ export function QuoteSummary({ onOpenForm }: { onOpenForm: () => void }) {
                     </button>
                   </div>
                   <span className={styles.summaryItemUnit}>
-                    {formatPaise(item.product.pricing.pricePaise)} each
+                    {formatPaise(unitPrice)} each
                   </span>
                   <button
                     type="button"
@@ -96,15 +97,14 @@ export function QuoteSummary({ onOpenForm }: { onOpenForm: () => void }) {
           })}
         </div>
 
-        {/* One figure only: the quotation's grand total (parts + service
-            charges, incl. GST). The breakdown is on the quotation itself. */}
+        {/* The same hardware-only figure the quotation will show. */}
         <div className={styles.summaryTotals}>
           <div className={styles.grandTotalRow}>
-            <span>Total:</span>
-            <span>{formatPaise(grand.grandTotalPaise)}</span>
+            <span>Hardware estimate:</span>
+            <span>{formatPaise(totals.grandTotalPaise)}</span>
           </div>
           <p className={styles.totalNote}>
-            Includes GST and service charges. The detailed breakdown will be shown in your final quotation.
+            {CHARGES_NOTICE_SHORT}
           </p>
           <p className={styles.priceNotice}>
             <Info size={13} aria-hidden="true" />
@@ -130,7 +130,8 @@ export function QuoteSummary({ onOpenForm }: { onOpenForm: () => void }) {
             {cart.reduce((sum, i) => sum + i.qty, 0)} items in quote
           </div>
           <div style={{ fontSize: 'var(--text-base)', fontWeight: 'bold' }}>
-            {formatPaise(grand.grandTotalPaise)}
+            {formatPaise(totals.grandTotalPaise)}{' '}
+            <span style={{ fontSize: 'var(--text-xs)', fontWeight: 400, opacity: 0.8 }}>+ GST</span>
           </div>
         </div>
         <button

@@ -3,6 +3,8 @@
  * so the quote builder's compatibility checks always have what they need.
  */
 import type { AttributeType } from '../db/types';
+import { CHIPSET_NAMES } from './chipsets';
+import { GENERATION_NAMES, SOCKET_NAMES } from './cpu-platforms';
 
 type AttrSpec = {
   key: string;
@@ -16,13 +18,13 @@ type AttrSpec = {
   filterable?: boolean;
 };
 
-const SOCKETS = ['AM4', 'AM5', 'LGA1200', 'LGA1700', 'LGA1851'];
 const MEMORY_TYPES = ['DDR3', 'DDR4', 'DDR5'];
 const FORM_FACTORS = ['E-ATX', 'ATX', 'mATX', 'Mini-ITX'];
 
 export const CANONICAL_ATTRIBUTES: Record<string, AttrSpec[]> = {
   processor: [
-    { key: 'socket', label: 'Socket', type: 'enum', options: SOCKETS, compatKey: true, required: true, filterable: true },
+    { key: 'generation', label: 'Generation', type: 'enum', options: GENERATION_NAMES },
+    { key: 'socket', label: 'Socket', type: 'enum', options: SOCKET_NAMES, compatKey: true, required: true, filterable: true },
     { key: 'memorySupport', label: 'Supported memory', type: 'multi', options: MEMORY_TYPES, required: true, filterable: true },
     { key: 'integratedGraphics', label: 'Integrated graphics', type: 'boolean', required: true, filterable: true },
     { key: 'coolerIncluded', label: 'Cooler in box', type: 'boolean' },
@@ -32,10 +34,10 @@ export const CANONICAL_ATTRIBUTES: Record<string, AttrSpec[]> = {
     { key: 'tdpW', label: 'TDP', type: 'number', unit: 'W' },
   ],
   motherboard: [
-    { key: 'socket', label: 'Socket', type: 'enum', options: SOCKETS, compatKey: true, required: true, filterable: true },
+    { key: 'socket', label: 'Socket', type: 'enum', options: SOCKET_NAMES, compatKey: true, required: true, filterable: true },
     { key: 'memoryType', label: 'Memory type', type: 'enum', options: MEMORY_TYPES, compatKey: true, required: true, filterable: true },
     { key: 'boardFormFactor', label: 'Form factor', type: 'enum', options: FORM_FACTORS, required: true, filterable: true },
-    { key: 'chipset', label: 'Chipset', type: 'text', filterable: true },
+    { key: 'chipset', label: 'Chipset', type: 'enum', options: CHIPSET_NAMES },
     { key: 'memorySlots', label: 'Memory slots', type: 'number' },
     { key: 'm2Slots', label: 'M.2 slots', type: 'number' },
     { key: 'wifi', label: 'Wi-Fi', type: 'boolean', filterable: true },
@@ -83,7 +85,7 @@ export const CANONICAL_ATTRIBUTES: Record<string, AttrSpec[]> = {
     { key: 'maxGpuLengthMm', label: 'Max GPU length', type: 'number', unit: 'mm' },
   ],
   'cpu-cooler': [
-    { key: 'supportedSockets', label: 'Supported sockets', type: 'multi', options: SOCKETS, required: true, filterable: true },
+    { key: 'supportedSockets', label: 'Supported sockets', type: 'multi', options: SOCKET_NAMES, required: true, filterable: true },
     { key: 'coolerType', label: 'Cooler type', type: 'text' },
     { key: 'tdpRatingW', label: 'TDP rating', type: 'number', unit: 'W' },
   ],

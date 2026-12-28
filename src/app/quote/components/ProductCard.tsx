@@ -4,7 +4,7 @@ import React, { useState, useMemo } from 'react';
 import Image from 'next/image';
 import { useQuote } from '@/contexts/QuoteContext';
 import type { Product } from '@/lib/db/types';
-import { formatPaise } from '@/lib/pricing/calculator';
+import { formatPaise, hardwarePricePaise } from '@/lib/pricing/calculator';
 import { CheckCircle2, AlertTriangle, HelpCircle, Plus, Minus } from 'lucide-react';
 import styles from '../page.module.css';
 import { buildDisplaySpecs } from './spec-display';
@@ -12,8 +12,7 @@ import { resolveCategoryImage } from '@/lib/catalog/category-images';
 
 
 export function ProductCard({ product }: { product: Product }) {
-  const { cart, addToQuote, updateQty, removeFromQuote, getCompatibility, taxSettings, categories } =
-    useQuote();
+  const { cart, addToQuote, updateQty, removeFromQuote, getCompatibility, categories } = useQuote();
 
   const [overrideIncompat, setOverrideIncompat] = useState(false);
 
@@ -34,30 +33,6 @@ export function ProductCard({ product }: { product: Product }) {
   // Highlight message
   const highlightReason = compat.reasons.find((r) => r.severity === 'info')?.message || 'Compatible with your selection';
   const blockReason = compat.reasons.find((r) => r.severity === 'block')?.message || 'May not fit your current selection';
-
-  // Price calculation according to displayMode
-  const isInclusiveSetting = taxSettings.displayMode === 'inclusive';
-  let displayedPricePaise = product.pricing.pricePaise;
-  let taxNote = '';
-
-  if (product.pricing.priceIncludesGst) {
-    if (isInclusiveSetting) {
-      displayedPricePaise = product.pricing.pricePaise;
-      taxNote = `(incl. ${product.pricing.gstRateBps / 100}% GST)`;
-    } else {
-      // Exclusive mode: extract taxable
-      displayedPricePaise = Math.round((product.pricing.pricePaise * 10000) / (10000 + product.pricing.gstRateBps));
-      taxNote = `(+${product.pricing.gstRateBps / 100}% GST extra)`;
-    }
-  } else {
-    if (isInclusiveSetting) {
-      displayedPricePaise = Math.round(product.pricing.pricePaise * (1 + product.pricing.gstRateBps / 10000));
-      taxNote = `(incl. ${product.pricing.gstRateBps / 100}% GST)`;
-    } else {
-      displayedPricePaise = product.pricing.pricePaise;
-      taxNote = `(+${product.pricing.gstRateBps / 100}% GST extra)`;
-    }
-  }
 
   // Feature Flag for Product Images
   const enableImages = process.env.NEXT_PUBLIC_ENABLE_PRODUCT_IMAGES === 'true';
@@ -177,8 +152,8 @@ export function ProductCard({ product }: { product: Product }) {
       </div>
 
       <div className={styles.priceBlock}>
-        <div className={styles.priceAmount}>{formatPaise(displayedPricePaise)}</div>
-        <div className={styles.priceTaxNote}>{taxNote}</div>
+        <div className={styles.priceAmount}>{formatPaise(hardwarePricePaise(product.pricing))}</div>
+        <div className={styles.priceTaxNote}>+ GST extra</div>
       </div>
 
       <div className={styles.cardActions}>

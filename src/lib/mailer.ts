@@ -2,7 +2,8 @@ import tls from "tls";
 import type { Quote } from "./db/types";
 import { formatPaise } from "./pricing/calculator";
 import { EMAIL_LOGO } from "./email-logo";
-import { PRICE_NOTICE, PRICE_NOTICE_TITLE } from "./quote-notice";
+import { CHARGES_NOTICE, CHARGES_NOTICE_TITLE, PRICE_NOTICE, PRICE_NOTICE_TITLE } from "./quote-notice";
+import { formatShopDate } from "./shop-date";
 
 interface SendEmailParams {
   name: string;
@@ -297,9 +298,8 @@ export async function sendQuoteEmail({
 
   const subject = `Your Quotation from Konark Computers: ${quote.quoteNumber}`;
 
-  // Parts and service charges together, so the listed lines reconcile with
-  // the grand total shown below them.
-  const itemsHtml = [...quote.items, ...(quote.serviceItems ?? [])]
+  // Hardware only, before GST: the same figures as the quotation page and PDF.
+  const itemsHtml = quote.items
     .map(
       (item, i) => `
       <tr>
@@ -357,12 +357,12 @@ export async function sendQuoteEmail({
           <tr>
             <td style="padding: 16px; vertical-align: top;">
               <strong>Quote Number:</strong> ${quote.quoteNumber}<br>
-              <strong>Date:</strong> ${new Date(quote.createdAt.seconds * 1000).toLocaleDateString("en-IN")}<br>
+              <strong>Date:</strong> ${formatShopDate(quote.createdAt.seconds)}<br>
               <strong>Valid For:</strong> ${quote.taxSnapshot.quoteValidityDays || 7} days
             </td>
             <td style="padding: 16px; vertical-align: top;">
               <strong>Phone:</strong> ${escapeHtml(quote.customer.phone)}<br>
-              <strong>Place of Supply:</strong> ${escapeHtml(quote.customer.stateName)}
+              <strong>State:</strong> ${escapeHtml(quote.customer.stateName)}
             </td>
           </tr>
         </table>
@@ -380,13 +380,14 @@ export async function sendQuoteEmail({
           <tbody>
             ${itemsHtml}
             <tr class="total-row">
-              <td colspan="4" style="text-align: right;">Grand Total (incl. GST):</td>
+              <td colspan="4" style="text-align: right;">Hardware Estimate (GST extra):</td>
               <td style="text-align: right;">${formatPaise(quote.totals.grandTotalPaise)}</td>
             </tr>
           </tbody>
         </table>
 
         <p style="margin: 0 0 20px 0; padding: 12px 14px; background: #fff7e6; border-left: 4px solid #ff9400; border-radius: 4px; font-size: 13px; line-height: 1.5; color: #1f2937;">
+          <strong>${escapeHtml(CHARGES_NOTICE_TITLE)}:</strong> ${escapeHtml(CHARGES_NOTICE)}<br><br>
           <strong>${PRICE_NOTICE_TITLE}:</strong> ${escapeHtml(PRICE_NOTICE)}
         </p>
 
@@ -431,7 +432,8 @@ export async function sendQuoteEmail({
       subject: `[New Quote Generated] ${quote.quoteNumber} — ${quote.customer.name} (${formatPaise(quote.totals.grandTotalPaise)})`,
       htmlBody: `<p>A new quotation was just generated on the website:</p>
         <p><strong>Customer:</strong> ${escapeHtml(quote.customer.name)} (${escapeHtml(quote.customer.phone)})</p>
-        <p><strong>Total:</strong> ${formatPaise(quote.totals.grandTotalPaise)}</p>
+        <p><strong>Hardware estimate (shown to customer):</strong> ${formatPaise(quote.totals.grandTotalPaise)}</p>
+        ${quote.adminPricing ? `<p><strong>Final price incl. GST${quote.adminPricing.services.length ? " and service charges" : ""} (shop reference):</strong> ${formatPaise(quote.adminPricing.finalTotalPaise)}</p>` : ""}
         <p><a href="${quoteUrl}">View Quote Online</a></p>`,
     }).catch((e) => console.error("Failed to alert shop owner:", e));
   }

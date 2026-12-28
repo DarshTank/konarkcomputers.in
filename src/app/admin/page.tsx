@@ -1,7 +1,11 @@
 import React from 'react';
 import Link from 'next/link';
 import { getActiveCatalog } from '@/lib/db/catalog';
+import { headers } from 'next/headers';
+import { redirect } from 'next/navigation';
+import { verifyAdminRequest } from '@/lib/auth/admin';
 import { listQuotes } from '@/lib/db/quotes';
+import { formatShopDate } from '@/lib/shop-date';
 import type { Quote } from '@/lib/db/types';
 import { formatPaise } from '@/lib/pricing/calculator';
 import {
@@ -11,20 +15,20 @@ import {
   Clock,
 } from 'lucide-react';
 import styles from './admin.module.css';
+import { QuoteFinalCell, QuoteHardwareCell } from './components/QuotePriceCell';
 import { QuoteVisibilityToggle } from './components/QuoteVisibilityToggle';
 
 export const dynamic = 'force-dynamic';
 
 function formatDateShort(seconds?: number): string {
   if (!seconds) return '-';
-  const d = new Date(seconds * 1000);
-  const day = String(d.getDate()).padStart(2, '0');
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const year = d.getFullYear();
-  return `${day}-${month}-${year}`;
+  return formatShopDate(seconds);
 }
 
 export default async function AdminDashboardPage() {
+  // This page renders customer data on the server, so it checks the admin itself.
+  if (!(await verifyAdminRequest({ headers: await headers() }))) redirect('/admin/login');
+
   const catalog = await getActiveCatalog();
 
   // Most recent quotes for the dashboard
@@ -130,12 +134,12 @@ export default async function AdminDashboardPage() {
                 <tbody>
                   {lowStockProducts.map((p) => (
                     <tr key={p.id}>
-                      <td>
+                      <td data-cell="title">
                         <strong>{p.name}</strong>
                       </td>
-                      <td>{p.sku}</td>
-                      <td>{p.categoryId}</td>
-                      <td>
+                      <td data-cell="wide" data-label="SKU">{p.sku}</td>
+                      <td data-label="Category">{p.categoryId}</td>
+                      <td data-label="Status">
                         <span
                           className={styles.statusPill}
                           style={{
@@ -146,7 +150,7 @@ export default async function AdminDashboardPage() {
                           {p.stock.status.replace('_', ' ')}
                         </span>
                       </td>
-                      <td>
+                      <td data-cell="actions">
                         <Link href={`/admin/products`} className={styles.actionBtn}>
                           Edit Stock
                         </Link>
@@ -177,7 +181,8 @@ export default async function AdminDashboardPage() {
                     <th className={styles.quoteCustomerColumn}>Customer</th>
                     <th className={styles.quotePhoneColumn}>Phone</th>
                     <th className={styles.quoteItemsColumn}>Items</th>
-                    <th className={styles.quoteTotalColumn}>Grand Total</th>
+                    <th className={styles.quoteTotalColumn}>Hardware Total</th>
+                    <th className={styles.quoteTotalColumn}>Final Price</th>
                     <th className={styles.quoteStatusColumn}>Status</th>
                     <th className={styles.quoteActionsColumn}>Actions</th>
                   </tr>
@@ -185,15 +190,15 @@ export default async function AdminDashboardPage() {
                 <tbody>
                   {recentQuotes.map((q) => (
                     <tr key={q.id}>
-                      <td className={styles.quoteNumberColumn}>
+                      <td data-cell="title" className={styles.quoteNumberColumn}>
                         <strong style={{ color: '#0055ff', fontSize: '0.82rem' }}>
                           {q.quoteNumber}
                         </strong>
                       </td>
-                      <td className={styles.quoteDateColumn} style={{ fontSize: '0.8rem' }}>
+                      <td data-label="Date" className={styles.quoteDateColumn} style={{ fontSize: '0.8rem' }}>
                         {formatDateShort(q.createdAt?.seconds)}
                       </td>
-                      <td className={styles.quoteCustomerColumn}>
+                      <td data-label="Customer" className={styles.quoteCustomerColumn}>
                         <strong>{q.customer?.name}</strong>
                         {q.customer?.company && (
                           <div style={{ fontSize: '0.7rem', color: '#64748b' }}>
@@ -201,7 +206,7 @@ export default async function AdminDashboardPage() {
                           </div>
                         )}
                       </td>
-                      <td className={styles.quotePhoneColumn}>
+                      <td data-label="Phone" className={styles.quotePhoneColumn}>
                         <a
                           href={`tel:${q.customer?.phone}`}
                           style={{ color: 'var(--color-teal)', fontSize: '0.82rem' }}
@@ -209,7 +214,7 @@ export default async function AdminDashboardPage() {
                           {q.customer?.phone}
                         </a>
                       </td>
-                      <td className={styles.quoteItemsColumn}>
+                      <td data-cell="wide" data-label="Items" className={styles.quoteItemsColumn}>
                         <div style={{ fontSize: '0.78rem' }}>
                           {q.items?.length || 0} items
                           <div style={{ fontSize: '0.68rem', color: '#94a3b8', marginTop: '2px' }}>
@@ -221,10 +226,13 @@ export default async function AdminDashboardPage() {
                           </div>
                         </div>
                       </td>
-                      <td className={styles.quoteTotalColumn}>
-                        <strong>{formatPaise(q.totals?.grandTotalPaise || 0)}</strong>
+                      <td data-label="Hardware Total" className={styles.quoteTotalColumn}>
+                        <QuoteHardwareCell quote={q} />
                       </td>
-                      <td className={styles.quoteStatusColumn}>
+                      <td data-label="Final Price" className={styles.quoteTotalColumn}>
+                        <QuoteFinalCell quote={q} />
+                      </td>
+                      <td data-label="Status" className={styles.quoteStatusColumn}>
                         <span
                           className={styles.statusPill}
                           style={{
@@ -249,7 +257,7 @@ export default async function AdminDashboardPage() {
                           {q.status}
                         </span>
                       </td>
-                      <td className={styles.quoteActionsColumn}>
+                      <td data-cell="actions" className={styles.quoteActionsColumn}>
                         <div style={{ display: 'flex', gap: '6px' }}>
                           <Link
                             href={`/quote/${q.publicToken}`}

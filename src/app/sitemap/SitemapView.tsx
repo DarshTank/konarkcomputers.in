@@ -94,7 +94,7 @@ const ALL_SITEMAP_ITEMS: SitemapItem[] = [
     id: "quote-builder",
     title: "PC Builder",
     path: "/quote",
-    description: "Online PC Builder: pick parts or get a recommended PC build for your budget, with compatibility checks, live GST totals, and an instant PDF quotation.",
+    description: "Online PC Builder: pick parts or get a recommended PC build for your budget, with compatibility checks, live hardware price estimates, and an instant PDF quotation.",
     category: "core",
     categoryLabel: "Core Pages",
     badge: "Interactive Tool",

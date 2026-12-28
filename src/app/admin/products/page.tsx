@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import type { Product, Category, Brand, AttributeDefinition } from '@/lib/db/types';
-import { formatPaise, rupeesToPaise } from '@/lib/pricing/calculator';
+import { bpsToPercent, catalogPricing, finalPricePaise, formatPaise, hardwarePricePaise, rupeesToPaise, withCostAndProfit } from '@/lib/pricing/calculator';
 import {
   Plus,
   Search,
@@ -16,16 +16,66 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import styles from '../admin.module.css';
+import { applyPlatformChoice, compatibleMemory, socketHint } from '@/lib/catalog/cpu-platforms';
+import {
+  applyCpuModel,
+  clearCpuModel,
+  findCpuModel,
+  loadCpuModels,
+  missingFromModel,
+  type CpuModel,
+} from '@/lib/catalog/cpu-models';
+import {
+  applyBoardModel,
+  boardFromName,
+  clearBoardModel,
+  findBoardModel,
+  loadBoardModels,
+  missingFromBoard,
+  type BoardModel,
+} from '@/lib/catalog/board-models';
+import { chipsetSockets } from '@/lib/catalog/chipsets';
+import ModelSearchField from '../components/ModelSearchField';
+import PriceFields from '../components/PriceFields';
 import Pagination from '../components/Pagination';
 import { useDialog } from '@/components/Dialog/DialogProvider';
 
+const slugify = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+
+/** Sockets are shown with what fits them; every other option as it is. */
+function optionLabel(option: string): string {
+  const hint = socketHint(option) ?? chipsetSockets(option)?.join(' or ');
+  return hint ? `${option} (${hint})` : option;
+}
+
+/** A brand and the categories the shop has its products in. */
+type BrandWithCategories = Brand & { categoryIds?: string[] };
+
+const SHOW_ALL_BRANDS = '__all__';
+
+/** Visible brands with products in a category; all of them if there are none yet. */
+function brandsInCategory(brands: BrandWithCategories[], categoryId: string | undefined): BrandWithCategories[] {
+  const visible = brands.filter((brand) => brand.isActive !== false);
+  const used = visible.filter((brand) => categoryId && brand.categoryIds?.includes(categoryId));
+  return used.length > 0 ? used : visible;
+}
+
 type CategoryWithProductCount = Category & { productCount?: number };
+
+// Shop time, whatever the computer's own time zone is.
+const UPDATED_DATE = { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' } as const;
+const UPDATED_TIME = { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' } as const;
+
+/** For showing a change at once, before the list is loaded again. */
+const justNow = () => ({ seconds: Math.floor(Date.now() / 1000), nanoseconds: 0 });
 
 export default function AdminProductsPage() {
   const dialog = useDialog();
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryWithProductCount[]>([]);
-  const [brands, setBrands] = useState<Brand[]>([]);
+  const [brands, setBrands] = useState<BrandWithCategories[]>([]);
+  /** The brand list is limited to the product's category until this is on. */
+  const [showAllBrands, setShowAllBrands] = useState(false);
   const [attributes, setAttributes] = useState<AttributeDefinition[]>([]);
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -181,23 +231,23 @@ export default function AdminProductsPage() {
 
   // Quick Price Save
   const handleQuickPriceSave = async (id: string) => {
+    const product = products.find((p) => p.id === id);
+    if (!product) return;
+    // The cost price changes; the product keeps its profit %.
+    const pricing = withCostAndProfit(product.pricing, { costPaise: rupeesToPaise(quickRupees) });
     try {
-      const paise = rupeesToPaise(quickRupees);
       const res = await fetch('/api/admin/products', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id,
-          pricing: {
-            ...products.find((p) => p.id === id)?.pricing,
-            pricePaise: paise,
-          },
+          pricing,
         }),
       });
       if (res.ok) {
         setProducts((prev) =>
           prev.map((p) =>
-            p.id === id ? { ...p, pricing: { ...p.pricing, pricePaise: paise } } : p
+            p.id === id ? { ...p, pricing, updatedAt: justNow() } : p
           )
         );
         setQuickEditId(null);
@@ -214,13 +264,18 @@ export default function AdminProductsPage() {
   const handleToggleActive = async (product: Product) => {
     const nextState = !product.isActive;
     try {
-      await fetch('/api/admin/products', {
+      const res = await fetch('/api/admin/products', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: product.id, isActive: nextState }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        await dialog.alert({ title: 'Status not changed', message: data.error || 'Please try again.', tone: 'error' });
+        return;
+      }
       setProducts((prev) =>
-        prev.map((p) => (p.id === product.id ? { ...p, isActive: nextState } : p))
+        prev.map((p) => (p.id === product.id ? { ...p, isActive: nextState, updatedAt: justNow() } : p))
       );
     } catch {}
   };
@@ -256,6 +311,8 @@ export default function AdminProductsPage() {
       sku: `${p.sku}-COPY`,
       name: `${p.name} (Copy)`,
       slug: `${p.slug}-copy`,
+      // A copy still needs its own name and price, so customers must not see it yet.
+      isPublished: false,
     };
     try {
       const res = await fetch('/api/admin/products', {
@@ -263,11 +320,59 @@ export default function AdminProductsPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(duplicated),
       });
-      const data = await res.json();
-      if (data.product) {
-        setProducts((prev) => [data.product, ...prev]);
-      }
-    } catch {}
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.product) throw new Error(data.error || 'Failed to copy the product.');
+      setProducts((prev) => [data.product, ...prev]);
+      await dialog.alert({
+        title: 'Copy created',
+        message: 'The copy is hidden from customers. Edit its name and price, then tick "Show on the quote page".',
+        tone: 'success',
+      });
+    } catch (err: any) {
+      await dialog.alert({ title: 'Product not copied', message: err.message || 'Check your connection and try again.', tone: 'error' });
+    }
+  };
+
+  // Processor and motherboard models, each loaded the first time one is opened.
+  const [cpuModels, setCpuModels] = useState<CpuModel[]>([]);
+  const [boardModels, setBoardModels] = useState<BoardModel[]>([]);
+  const [modelText, setModelText] = useState('');
+  /** The name last filled in from a model, so the next model may replace it. */
+  const [modelName, setModelName] = useState('');
+  const editingId = editingProduct?.id;
+  useEffect(() => setShowAllBrands(false), [editingId, isEditModalOpen]);
+  const editingCategory = isEditModalOpen ? editingProduct?.categoryId : undefined;
+  useEffect(() => {
+    if (editingCategory === 'processor' && cpuModels.length === 0) loadCpuModels().then(setCpuModels).catch(() => {});
+    if (editingCategory === 'motherboard' && boardModels.length === 0) loadBoardModels().then(setBoardModels).catch(() => {});
+  }, [editingCategory, cpuModels.length, boardModels.length]);
+  // A product named after a known model opens with that model shown.
+  useEffect(() => {
+    const name = products.find((p) => p.id === editingId)?.name ?? '';
+    const known = editingCategory === 'motherboard' ? findBoardModel(boardModels, name) : findCpuModel(cpuModels, name);
+    setModelText(known?.name ?? '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when another product is opened
+  }, [editingId, editingCategory, cpuModels, boardModels]);
+
+  /** Takes over a picked model: its specs, its brand and, unless the shop wrote its own, its name. */
+  const chooseModel = (text: string, model: CpuModel | BoardModel | undefined, specs?: Product['specs']) => {
+    setModelText(text);
+    if (!editingProduct || !model || !specs) return;
+    const brand = brands.find((b) => b.id === model.name.split(' ')[0].toLowerCase());
+    const ownName =
+      editingProduct.name &&
+      editingProduct.name !== modelName &&
+      ![...cpuModels, ...boardModels].some((m) => m.name === editingProduct.name);
+    const name = ownName ? editingProduct.name! : model.name;
+    setModelName(name);
+    setEditingProduct({
+      ...withSpecs(editingProduct, specs),
+      name,
+      slug: ownName ? editingProduct.slug : slugify(name),
+      // A model of a brand the shop does not have yet must not keep the old brand.
+      brandId: brand?.id ?? '',
+      brandName: brand?.name ?? '',
+    });
   };
 
   // Spec inputs keep each attribute's stored type: yes/no fields stay
@@ -278,7 +383,44 @@ export default function AdminProductsPage() {
     const specs = { ...editingProduct.specs };
     if (value === undefined) delete specs[key];
     else specs[key] = value;
-    setEditingProduct({ ...editingProduct, specs });
+    let product = editingProduct;
+    // A new product's name and brand came from the model too, so they go with it.
+    const dropModel = (name: string) => {
+      setModelText('');
+      if (product.id) return;
+      product = { ...product, brandId: '', brandName: '', ...(product.name === name ? { name: '', slug: '' } : {}) };
+    };
+    let next = applyPlatformChoice(editingProduct.categoryId, specs, key, editingProduct.specs);
+
+    // Another generation or socket means another processor: the old model's
+    // cores, clocks and TDP must not stay behind.
+    if (editingProduct.categoryId === 'processor' && (key === 'generation' || key === 'socket')) {
+      const model = findCpuModel(cpuModels, modelText);
+      if (model && ((next.generation && next.generation !== model.generation) || next.socket !== model.socket)) {
+        next = clearCpuModel(next);
+        dropModel(model.name);
+      }
+    }
+    // Likewise a board: its slots and size do not carry over to another socket.
+    if (editingProduct.categoryId === 'motherboard' && (key === 'chipset' || key === 'socket')) {
+      const model = findBoardModel(boardModels, modelText) ?? (modelText ? boardFromName(modelText) : undefined);
+      if (model && next.socket !== model.socket) {
+        next = applyPlatformChoice('motherboard', { ...clearBoardModel(next), ...(next.chipset ? { chipset: next.chipset } : {}) }, 'socket');
+        dropModel(model.name);
+      }
+    }
+    setEditingProduct(withSpecs(product, next));
+  };
+
+  /** Single-choice compat keys are mirrored from the specs onto `compat`. */
+  const withSpecs = (product: Partial<Product>, specs: Product['specs']): Partial<Product> => {
+    const compat = { ...product.compat };
+    for (const attr of attributes) {
+      if (attr.categoryId !== product.categoryId || attr.type !== 'enum' || !attr.compatKey) continue;
+      if (specs[attr.key] === undefined) delete compat[attr.key];
+      else compat[attr.key] = specs[attr.key];
+    }
+    return { ...product, specs, compat };
   };
 
   const renderSpecInput = (attr: AttributeDefinition) => {
@@ -324,13 +466,23 @@ export default function AdminProductsPage() {
           : [];
       const options = Array.from(new Set([...attr.options, ...selected]));
       if (options.length > 0) {
+        const compatible = compatibleMemory(editingProduct?.categoryId, attr.key, editingProduct?.specs);
         return (
+          <>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 16px', paddingTop: '6px' }}>
             {options.map((opt) => (
-              <label key={opt} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.9rem' }}>
+              <label
+                key={opt}
+                className={
+                  !compatible ? undefined : compatible.includes(opt) ? styles.optionCompatible : styles.optionIncompatible
+                }
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.9rem' }}
+              >
                 <input
                   type="checkbox"
                   checked={selected.includes(opt)}
+                  // A wrong value already ticked can still be unticked.
+                  disabled={!!compatible && !compatible.includes(opt) && !selected.includes(opt)}
                   onChange={(e) => {
                     const next = e.target.checked
                       ? options.filter((o) => o === opt || selected.includes(o))
@@ -338,10 +490,16 @@ export default function AdminProductsPage() {
                     setSpec(attr.key, next.length > 0 ? next : undefined);
                   }}
                 />
-                {opt}
+                {optionLabel(opt)}
               </label>
             ))}
           </div>
+          {compatible && compatible.length > 1 && (
+            <p className={styles.optionNote}>
+              {compatible.join(' and ')} both work with this socket. Tick every type this product supports.
+            </p>
+          )}
+          </>
         );
       }
       return (
@@ -372,6 +530,15 @@ export default function AdminProductsPage() {
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingProduct) return;
+    // The browser does not check a locked field, so an empty brand is caught here.
+    if (!editingProduct.brandId) {
+      await dialog.alert({
+        title: 'Brand missing',
+        message: brandFromModel ? 'Choose the model first: it fills in the brand.' : 'Choose a brand for this product.',
+        tone: 'error',
+      });
+      return;
+    }
     setSaving(true);
 
     try {
@@ -438,14 +605,15 @@ export default function AdminProductsPage() {
       }
     } catch {}
     // Keep the local fallback for offline/demo mode.
-    const headers = ['id', 'sku', 'name', 'categoryId', 'brandId', 'priceRupees', 'gstRate', 'hsnCode', 'condition', 'warranty', 'status'];
+    const headers = ['id', 'sku', 'name', 'categoryId', 'brandId', 'costPrice', 'profitPercent', 'gstRate', 'hsnCode', 'condition', 'warranty', 'status'];
     const rows = products.map((p) => [
       p.id,
       p.sku,
       `"${p.name.replace(/"/g, '""')}"`,
       p.categoryId,
       p.brandId,
-      (p.pricing.pricePaise / 100).toFixed(2),
+      (catalogPricing(p.pricing).costPaise / 100).toFixed(2),
+      catalogPricing(p.pricing).profitBps / 100,
       `${p.pricing.gstRateBps / 100}%`,
       p.pricing.hsnCode,
       p.condition,
@@ -461,6 +629,22 @@ export default function AdminProductsPage() {
     link.download = `konark-products-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
   };
+
+  // Processors and motherboards take their brand from the chosen model. It can
+  // be set by hand only when the text typed there gives no brand.
+  const brandFromModel = editingProduct?.categoryId === 'processor' || editingProduct?.categoryId === 'motherboard';
+  const modelChosen =
+    modelText !== '' &&
+    (modelText === modelName ||
+      Boolean(
+        editingProduct?.categoryId === 'motherboard'
+          ? findBoardModel(boardModels, modelText)
+          : findCpuModel(cpuModels, modelText)
+      ));
+  const brandLocked = brandFromModel && (modelText === '' || (modelChosen && Boolean(editingProduct?.brandId)));
+
+  const visibleBrands = brands.filter((b) => b.isActive !== false);
+  const brandChoices = showAllBrands ? visibleBrands : brandsInCategory(brands, editingProduct?.categoryId);
 
   return (
     <div>
@@ -493,21 +677,27 @@ export default function AdminProductsPage() {
           </button>
           <button
             type="button"
+            // The form starts on the first category and brand, so they must be loaded.
+            disabled={categories.length === 0 || brands.length === 0}
             onClick={() => {
               setEditingProduct({
                 sku: `SKU-${Math.floor(1000 + Math.random() * 9000)}`,
                 name: '',
                 slug: '',
                 categoryId: categories[0]?.id || 'ram',
-                brandId: brands.find((b) => b.isActive !== false)?.id || 'crucial',
+                // Chosen by the admin: a preset brand is easily saved by mistake.
+                brandId: '',
                 description: '',
                 specs: {},
                 compat: {},
                 condition: 'new',
                 warrantyMonths: 12,
                 pricing: {
-                  pricePaise: 100000,
-                  priceIncludesGst: true,
+                  // Empty on purpose: a preset price is easily published by mistake.
+                  pricePaise: 0,
+                  costPaise: 0,
+                  profitBps: 0,
+                  priceIncludesGst: false,
                   gstRateBps: 1800,
                   hsnCode: '847330',
                 },
@@ -590,13 +780,14 @@ export default function AdminProductsPage() {
             <table className={styles.dataTable}>
               <thead>
                 <tr>
-                  <th><input type="checkbox" aria-label="Select all visible products" checked={paginatedProducts.length > 0 && paginatedProducts.every((p) => selectedIds.includes(p.id))} onChange={(e) => setSelectedIds(e.target.checked ? paginatedProducts.map((p) => p.id) : [])} /></th>
+                  <th data-cell="select"><input type="checkbox" aria-label="Select all visible products" checked={paginatedProducts.length > 0 && paginatedProducts.every((p) => selectedIds.includes(p.id))} onChange={(e) => setSelectedIds(e.target.checked ? paginatedProducts.map((p) => p.id) : [])} /></th>
                   <th>SKU</th>
                   <th>Product Name</th>
-                  <th>Category</th>
-                  <th>Price (₹)</th>
+                  <th style={{ whiteSpace: 'nowrap' }}>Category</th>
+                  <th>Price without GST</th>
                   <th>Stock</th>
                   <th>Status</th>
+                  <th style={{ whiteSpace: 'nowrap' }}>Last Updated</th>
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -605,22 +796,26 @@ export default function AdminProductsPage() {
                   const isQuickEditing = quickEditId === p.id;
                   return (
                     <tr key={p.id}>
-                      <td><input type="checkbox" aria-label={`Select ${p.name}`} checked={selectedIds.includes(p.id)} onChange={(e) => setSelectedIds((ids) => e.target.checked ? [...new Set([...ids, p.id])] : ids.filter((id) => id !== p.id))} /></td>
-                      <td>
+                      <td data-cell="select"><input type="checkbox" aria-label={`Select ${p.name}`} checked={selectedIds.includes(p.id)} onChange={(e) => setSelectedIds((ids) => e.target.checked ? [...new Set([...ids, p.id])] : ids.filter((id) => id !== p.id))} /></td>
+                      <td data-cell="wide" data-label="SKU">
                         <code>{p.sku}</code>
                       </td>
-                      <td>
+                      <td data-cell="title">
                         <strong>{p.name}</strong>
                         <div style={{ color: '#64748b', fontSize: '0.7rem' }}>
                           Brand: {p.brandId} | {p.condition} | {p.warrantyMonths}m war.
                         </div>
                       </td>
-                      <td>{p.categoryId}</td>
-                      <td>
+                      <td data-label="Category" style={{ whiteSpace: 'nowrap' }}>{p.categoryId}</td>
+                      <td data-label="Price without GST" style={{ whiteSpace: 'nowrap' }}>
                         {isQuickEditing ? (
+                          <>
+                          <span style={{ fontSize: '0.65rem', color: '#64748b' }}>Cost price</span>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                             <input
                               type="number"
+                              aria-label="Cost price without GST"
+                              title="Cost price without GST"
                               value={quickRupees}
                               onChange={(e) => setQuickRupees(e.target.value)}
                               style={{ width: '80px', padding: '2px 4px', fontSize: 'var(--text-xs)' }}
@@ -640,23 +835,27 @@ export default function AdminProductsPage() {
                               <X size={14} />
                             </button>
                           </div>
+                          </>
                         ) : (
                           <span
                             onClick={() => {
                               setQuickEditId(p.id);
-                              setQuickRupees(String(p.pricing.pricePaise / 100));
+                              setQuickRupees(String(catalogPricing(p.pricing).costPaise / 100));
                             }}
-                            title="Click to quick-edit price"
+                            title="Click to change the cost price (without GST)"
                             style={{ cursor: 'pointer', borderBottom: '1px dotted #94a3b8' }}
                           >
-                            <strong>{formatPaise(p.pricing.pricePaise)}</strong>
+                            <strong>{formatPaise(hardwarePricePaise(p.pricing))}</strong>
                             <span style={{ fontSize: '0.65rem', color: '#64748b', display: 'block' }}>
-                              {p.pricing.priceIncludesGst ? 'incl. GST' : '+GST'}
+                              {formatPaise(finalPricePaise(p.pricing))} with GST
+                            </span>
+                            <span style={{ fontSize: '0.65rem', color: '#64748b', display: 'block' }}>
+                              Profit {bpsToPercent(catalogPricing(p.pricing).profitBps)}%
                             </span>
                           </span>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Stock">
                         <span
                           className={styles.statusPill}
                           style={{
@@ -667,7 +866,7 @@ export default function AdminProductsPage() {
                           {p.stock.status}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <button
                           type="button"
                           onClick={() => handleToggleActive(p)}
@@ -684,7 +883,19 @@ export default function AdminProductsPage() {
                           {p.isPublished ? 'Published' : 'Not published'}
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Last Updated" style={{ whiteSpace: 'nowrap' }}>
+                        {p.updatedAt?.seconds ? (
+                          <>
+                            {new Date(p.updatedAt.seconds * 1000).toLocaleDateString('en-IN', UPDATED_DATE)}
+                            <div style={{ color: '#64748b', fontSize: '0.7rem' }}>
+                              {new Date(p.updatedAt.seconds * 1000).toLocaleTimeString('en-IN', UPDATED_TIME)}
+                            </div>
+                          </>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td data-cell="actions">
                         <div style={{ display: 'flex', gap: '4px' }}>
                           <button
                             type="button"
@@ -775,7 +986,7 @@ export default function AdminProductsPage() {
                       setEditingProduct({
                         ...editingProduct,
                         name: e.target.value,
-                        slug: e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+                        slug: slugify(e.target.value),
                       })
                     }
                     className={styles.formInput}
@@ -786,9 +997,16 @@ export default function AdminProductsPage() {
                   <label className={styles.formLabel}>Category *</label>
                   <select
                     value={editingProduct.categoryId || ''}
-                    onChange={(e) =>
-                      setEditingProduct({ ...editingProduct, categoryId: e.target.value })
-                    }
+                    onChange={(e) => {
+                      const categoryId = e.target.value;
+                      const keepsBrand = brandsInCategory(brands, categoryId).some((b) => b.id === editingProduct.brandId);
+                      setShowAllBrands(false);
+                      setEditingProduct({
+                        ...editingProduct,
+                        categoryId,
+                        ...(keepsBrand ? {} : { brandId: '', brandName: '' }),
+                      });
+                    }}
                     className={styles.formInput}
                   >
                     {categories.map((c) => (
@@ -802,69 +1020,46 @@ export default function AdminProductsPage() {
                 <div className={styles.formGroup}>
                   <label className={styles.formLabel}>Brand *</label>
                   <select
+                    required
+                    disabled={brandLocked}
                     value={editingProduct.brandId || ''}
-                    onChange={(e) =>
-                      setEditingProduct({ ...editingProduct, brandId: e.target.value })
-                    }
+                    onChange={(e) => {
+                      if (e.target.value === SHOW_ALL_BRANDS) {
+                        setShowAllBrands(true);
+                        return;
+                      }
+                      const brand = brands.find((b) => b.id === e.target.value);
+                      setEditingProduct({ ...editingProduct, brandId: e.target.value, brandName: brand?.name ?? '' });
+                    }}
                     className={styles.formInput}
                   >
+                    <option value="">{brandLocked ? 'Choose the model below' : 'Select brand...'}</option>
                     {/* Hidden brands cannot be chosen; a product already on one keeps it, marked. */}
                     {brands
-                      .filter((b) => b.isActive !== false || b.id === editingProduct.brandId)
+                      .filter((b) => b.id === editingProduct.brandId || brandChoices.includes(b))
                       .map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}{b.isActive === false ? ' (hidden)' : ''}
                       </option>
                     ))}
+                    {brandChoices.length < visibleBrands.length && (
+                      <option value={SHOW_ALL_BRANDS}>Other brand (show all {visibleBrands.length})...</option>
+                    )}
                   </select>
+                  {brandFromModel && (
+                    <p className={styles.fieldHint}>
+                      {brandLocked
+                        ? 'Filled in from the model below.'
+                        : 'The model below gives no brand yet. Pick a model, or choose the brand here.'}
+                    </p>
+                  )}
                 </div>
 
-                <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>Price in Rupees (₹) *</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    required
-                    value={
-                      editingProduct.pricing?.pricePaise
-                        ? (editingProduct.pricing.pricePaise / 100).toFixed(2)
-                        : ''
-                    }
-                    onChange={(e) =>
-                      setEditingProduct({
-                        ...editingProduct,
-                        pricing: {
-                          ...editingProduct.pricing!,
-                          pricePaise: rupeesToPaise(e.target.value || 0),
-                        },
-                      })
-                    }
-                    className={styles.formInput}
-                  />
-                </div>
-
-                <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>GST Rate (BPS) *</label>
-                  <select
-                    value={editingProduct.pricing?.gstRateBps || 1800}
-                    onChange={(e) =>
-                      setEditingProduct({
-                        ...editingProduct,
-                        pricing: {
-                          ...editingProduct.pricing!,
-                          gstRateBps: Number(e.target.value),
-                        },
-                      })
-                    }
-                    className={styles.formInput}
-                  >
-                    <option value={1800}>18% (Standard IT Hardware)</option>
-                    <option value={1200}>12%</option>
-                    <option value={2800}>28%</option>
-                    <option value={500}>5%</option>
-                    <option value={0}>0% (Exempt)</option>
-                  </select>
-                </div>
+                <PriceFields
+                  key={editingProduct.id ?? 'new'}
+                  pricing={editingProduct.pricing!}
+                  onChange={(pricing) => setEditingProduct({ ...editingProduct, pricing })}
+                />
 
                 <div className={styles.formGroup}>
                   <label className={styles.formLabel}>HSN Code *</label>
@@ -979,6 +1174,55 @@ export default function AdminProductsPage() {
                   Specifications &amp; Compatibility Flags
                 </h3>
                 <div className={styles.formGrid}>
+                  {editingProduct.categoryId === 'processor' && (
+                    <ModelSearchField
+                      key="processor"
+                      label="Processor model"
+                      placeholder="Search Intel or AMD, e.g. i5 14400F or Ryzen 5600"
+                      brands={['Intel', 'AMD']}
+                      models={cpuModels}
+                      group={
+                        editingProduct.specs?.generation
+                          ? {
+                              name: String(editingProduct.specs.generation),
+                              includes: (m) => m.generation === editingProduct.specs?.generation,
+                            }
+                          : undefined
+                      }
+                      value={modelText}
+                      onChange={(text, model) =>
+                        chooseModel(text, model, model && applyCpuModel(editingProduct.specs ?? {}, model, editingProduct.name ?? ''))
+                      }
+                      find={findCpuModel}
+                      describe={(m) => `${m.generation} · ${m.socket} · ${m.cores} cores, ${m.threads} threads`}
+                      missing={missingFromModel}
+                    />
+                  )}
+                  {editingProduct.categoryId === 'motherboard' && (
+                    <ModelSearchField
+                      key="motherboard"
+                      label="Motherboard model"
+                      placeholder="Search or type the full name, e.g. MSI PRO B760M-E DDR4"
+                      brands={['Asus', 'Gigabyte', 'MSI', 'ASRock']}
+                      models={boardModels}
+                      group={
+                        editingProduct.specs?.socket
+                          ? {
+                              name: String(editingProduct.specs.socket),
+                              includes: (m) => m.socket === editingProduct.specs?.socket,
+                            }
+                          : undefined
+                      }
+                      value={modelText}
+                      onChange={(text, model) =>
+                        chooseModel(text, model, model && applyBoardModel(editingProduct.specs ?? {}, model, editingProduct.name ?? ''))
+                      }
+                      find={findBoardModel}
+                      describe={(m) => [m.chipset, m.socket, m.memoryType, m.boardFormFactor].filter(Boolean).join(' · ')}
+                      missing={missingFromBoard}
+                      fromText={boardFromName}
+                    />
+                  )}
                   {attributes
                     .filter((a) => a.categoryId === editingProduct.categoryId)
                     .map((attr) => (
@@ -989,25 +1233,25 @@ export default function AdminProductsPage() {
                         {attr.type === 'enum' ? (
                           <select
                             value={(editingProduct.specs?.[attr.key] as string) || ''}
-                            onChange={(e) =>
-                              setEditingProduct({
-                                ...editingProduct,
-                                specs: {
-                                  ...editingProduct.specs,
-                                  [attr.key]: e.target.value,
-                                },
-                                compat: {
-                                  ...editingProduct.compat,
-                                  ...(attr.compatKey ? { [attr.key]: e.target.value } : {}),
-                                },
-                              })
-                            }
+                            onChange={(e) => setSpec(attr.key, e.target.value || undefined)}
                             className={styles.formInput}
                           >
                             <option value="">Select...</option>
-                            {attr.options.map((opt) => (
-                              <option key={opt} value={opt}>
-                                {opt}
+                            {/* A stored value that is no longer an option stays visible. */}
+                            {Array.from(
+                              new Set([...attr.options, ...[editingProduct.specs?.[attr.key] ?? []].flat().map(String).filter(Boolean)])
+                            ).map((opt) => (
+                              <option
+                                key={opt}
+                                value={opt}
+                                disabled={
+                                  compatibleMemory(editingProduct.categoryId, attr.key, editingProduct.specs)?.includes(opt) === false
+                                }
+                              >
+                                {optionLabel(opt)}
+                                {compatibleMemory(editingProduct.categoryId, attr.key, editingProduct.specs)?.includes(opt)
+                                  ? ' (works with this socket)'
+                                  : ''}
                               </option>
                             ))}
                           </select>

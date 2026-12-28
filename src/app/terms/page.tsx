@@ -36,8 +36,9 @@ export default function TermsPage() {
           directly with you.
         </li>
         <li>
-          Each quotation is valid for the period shown on it. Prices shown include GST at the applicable rate unless stated
-          otherwise.
+          Each quotation is valid for the period shown on it. Prices shown are estimates for the hardware parts only. GST
+          at the applicable rate will be charged extra, and service charges such as assembly or installation will be added
+          only if applicable.
         </li>
         <li>
           Hardware prices change often, sometimes daily, because of supplier prices, stock and exchange rates, so prices and availability on a quotation may vary. We confirm the final price

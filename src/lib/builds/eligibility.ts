@@ -1,4 +1,5 @@
 import type { Product } from '../db/types';
+import { socketVendor } from '../catalog/cpu-platforms';
 
 export type BuildPlatform = 'intel' | 'ryzen';
 
@@ -13,7 +14,10 @@ export function inferBuildPlatform(
   product: Pick<Product, 'categoryId' | 'brandId' | 'specs'>
 ): BuildPlatform | undefined {
   if (!PLATFORM_CATEGORIES.has(product.categoryId)) return undefined;
-  const socket = String(product.specs?.socket ?? '').trim().toUpperCase();
+  const socketName = String(product.specs?.socket ?? '').trim();
+  const vendor = socketVendor(socketName);
+  if (vendor) return vendor === 'intel' ? 'intel' : 'ryzen';
+  const socket = socketName.toUpperCase();
   if (/^LGA/.test(socket)) return 'intel';
   if (/^AM\d/.test(socket)) return 'ryzen';
   if (product.categoryId === 'processor') {

@@ -21,7 +21,7 @@ The official web platform and digital customer portal for **Konark Computers** â
 - **Google Sign-In for Admins**: Supabase Auth with Google; only allowlisted accounts (`src/lib/constants/auth.ts`) are admins, and every admin API request verifies the session server-side.
 - **Catalog & Inventory Control**: Full CRUD for products, repair services, categories, and brands with dynamic specification fields and inline price/stock adjustments.
 - **Audit Trail (`/admin/audit`)**: Immutable log recording product modifications, price variations, and operational status histories with before/after state diffs.
-- **Tax & Business Configuration**: Live toggle between GST-inclusive and GST-exclusive display modes, store warranty policies, and company banking details.
+- **Tax & Business Configuration**: GST state code and rate, round-off, quotation validity, store warranty policies, and company banking details.
 - **Image Uploads**: Category images go straight from the browser to Supabase Storage through short-lived signed upload URLs.
 
 ### 3. Smart Quotation Engine (`/quote`) â€” *[In Active Development]*
@@ -33,7 +33,7 @@ The official web platform and digital customer portal for **Konark Computers** â
   - **Layer 3 (Brand & Model Specifics)**: Normalizes OEM tokens to verify model-level compatibility for laptops.
   - **Status Categories**: `COMPATIBLE` (highlighted & sorted first), `INCOMPATIBLE` (dimmed with explanation; toggleable), `NEUTRAL` (unrelated items remain accessible), `CHECK` (needs workshop confirmation).
 - **Deterministic & High Performance**: Evaluates 2,000+ candidate items in under 50ms.
-- **Server-Authoritative Pricing**: Money is stored strictly as integer **PAISE** (eliminating floating-point drift). Computes taxable base, intra-state CGST+SGST (Gujarat state code 24) or inter-state IGST, and whole-rupee round-off.
+- **Server-Authoritative Pricing**: Money is stored strictly as integer **PAISE** (eliminating floating-point drift). Customers see a hardware-only estimate before GST; the final price with GST (CGST+SGST in Gujarat, IGST elsewhere) and applicable service charges is computed for the admin panel only.
 - **Digital Quote Delivery (`/quote/[token]`)**: Unguessable tokenized URLs with strict noindex privacy, zero-DOM serverless PDF generation (`pdf-lib`), and instant WhatsApp/Email dispatch.
 
 ---

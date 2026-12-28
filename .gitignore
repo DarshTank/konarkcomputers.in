@@ -4,6 +4,8 @@
 .pnp.js
 /.claude
 /backups
+# Admin guide: internal, and this repository is public
+/docs/*.pdf
 
 # testing
 /coverage
@@ -36,6 +38,8 @@ lerna-debug.log*
 .env.test
 .env.production
 .env.staging
+
+/docs
 
 # deployment / hosting
 .vercel

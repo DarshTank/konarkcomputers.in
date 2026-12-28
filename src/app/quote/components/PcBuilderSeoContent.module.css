@@ -123,30 +123,23 @@
   margin-bottom: 0;
 }
 
-/* Phones: steps swipe sideways instead of stacking four tall cards */
+/* Phones: all four steps are stacked in view, in tighter cards */
 @media (max-width: 640px) {
   .introSection {
     padding-top: var(--space-6);
   }
 
   .introSection .steps {
-    display: flex;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    gap: var(--space-3);
-    padding-bottom: var(--space-2);
-    margin-inline: calc(-1 * var(--container-padding));
-    padding-inline: var(--container-padding);
-    scrollbar-width: none;
-  }
-
-  .introSection .steps::-webkit-scrollbar {
-    display: none;
+    gap: 10px;
   }
 
   .introSection .step {
-    flex: 0 0 82%;
-    scroll-snap-align: start;
+    padding: 14px;
+    border-radius: var(--radius-md);
+  }
+
+  .introSection .stepText {
+    line-height: 1.5;
   }
 }
 
@@ -211,10 +204,15 @@
     border-radius: var(--radius-lg);
   }
 
-  /* Steps swipe inside the panel's padding */
-  .introPanel .steps {
-    margin-inline: calc(-1 * var(--space-5));
-    padding-inline: var(--space-5);
+  .introPanel .lead {
+    font-size: var(--text-sm);
+    line-height: 1.6;
+  }
+}
+
+@media (max-width: 400px) {
+  .introPanel {
+    padding: var(--space-5) var(--space-4) var(--space-4);
   }
 }
 

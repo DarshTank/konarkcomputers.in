@@ -9,27 +9,11 @@ import { useDialog } from '@/components/Dialog/DialogProvider';
 
 export default function AdminSettingsPage() {
   const dialog = useDialog();
-  const [tax, setTax] = useState<Partial<TaxSettings>>({
-    shopStateCode: 24,
-    defaultGstRateBps: 1800,
-    displayMode: 'inclusive',
-    roundOff: true,
-    quoteValidityDays: 7,
-  });
-
-  const [company, setCompany] = useState<Partial<CompanySettings>>({
-    legalName: 'Konark Computers',
-    gstin: '24AAAAA0000A1Z5',
-    address: '234-Vitt Bhavan, Near Gondal Road Flyover, Rajkot, Gujarat 360002, India',
-    phone: '+91 942 642 9416',
-    email: 'omesh_tank@yahoo.com',
-    bankName: 'State Bank of India',
-    bankAccountNo: '300000123456',
-    bankIfsc: 'SBIN0001234',
-    upiId: 'konarkcomputers@sbi',
-    termsAndConditions: '1. Quotation valid for 7 days.\n2. Prices subject to stock availability.\n3. Warranty as per manufacturer terms.',
-    footerNote: 'Trusted Computer & Laptop Solutions in Rajkot Since 1999.',
-  });
+  // Empty until the saved settings arrive. Nothing can be saved before that, so
+  // example values can never replace the shop's real ones.
+  const [tax, setTax] = useState<Partial<TaxSettings>>({});
+  const [company, setCompany] = useState<Partial<CompanySettings>>({});
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed'>('loading');
 
   const [saving, setSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -37,26 +21,20 @@ export default function AdminSettingsPage() {
   const [buildConfig, setBuildConfig] = useState<BuildConfig | null>(null);
 
   useEffect(() => {
-    fetch('/api/admin/settings')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.tax) setTax(data.tax);
-        if (data.company) setCompany(data.company);
+    const load = async (url: string) => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`Could not load ${url}`);
+      return res.json();
+    };
+    Promise.all([load('/api/admin/settings'), load('/api/admin/settings/quote'), load('/api/admin/builds/config')])
+      .then(([settings, quote, builds]) => {
+        setTax(settings.tax);
+        setCompany(settings.company);
+        if (!PUBLIC_QUOTES_TEMPORARILY_DISABLED && typeof quote.enabled === 'boolean') setQuoteEnabled(quote.enabled);
+        if (builds.config) setBuildConfig(builds.config);
+        setLoadState('ready');
       })
-      .catch(() => {});
-
-    fetch('/api/admin/settings/quote')
-      .then((res) => res.json())
-      .then((data) => {
-        if (!PUBLIC_QUOTES_TEMPORARILY_DISABLED && typeof data.enabled === 'boolean') {
-          setQuoteEnabled(data.enabled);
-        }
-      })
-      .catch(() => {});
-    fetch('/api/admin/builds/config')
-      .then((res) => res.json())
-      .then((data) => { if (data.config) setBuildConfig(data.config); })
-      .catch(() => {});
+      .catch(() => setLoadState('failed'));
   }, []);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -68,7 +46,7 @@ export default function AdminSettingsPage() {
       // The admin session cookie authenticates the request.
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
 
-      const [resSettings, resQuote] = await Promise.all([
+      const [resSettings, resQuote, resBuilds] = await Promise.all([
         fetch('/api/admin/settings', {
           method: 'POST',
           headers,
@@ -89,7 +67,7 @@ export default function AdminSettingsPage() {
         }) : Promise.resolve(new Response(null, { status: 200 })),
       ]);
 
-      if (resSettings.ok && resQuote.ok) {
+      if (resSettings.ok && resQuote.ok && resBuilds.ok) {
         setSavedSuccess(true);
         try {
           localStorage.setItem('konark_quote_enabled', String(quoteEnabled));
@@ -104,7 +82,8 @@ export default function AdminSettingsPage() {
       } else {
         const err1 = !resSettings.ok ? await resSettings.json().catch(() => ({})) : {};
         const err2 = !resQuote.ok ? await resQuote.json().catch(() => ({})) : {};
-        const msg = err1.error || err2.error || 'Failed to save settings.';
+        const err3 = !resBuilds.ok ? await resBuilds.json().catch(() => ({})) : {};
+        const msg = err1.error || err2.error || err3.error || 'Failed to save settings.';
         await dialog.alert({ title: 'Settings not saved', message: msg, tone: 'error' });
       }
     } catch {
@@ -120,12 +99,17 @@ export default function AdminSettingsPage() {
         <div>
           <h1 className={styles.pageTitle}>Tax &amp; Company Settings</h1>
           <p className={styles.pageSubtitle}>
-            GST calculation rules, invoice display mode, legal address, banking details, and PDF terms.
+            GST calculation rules, legal address, banking details, and PDF terms.
           </p>
         </div>
       </div>
 
       <div className={styles.adminContent}>
+        {loadState === 'failed' && (
+          <p role="alert" className={styles.loadErrorBanner}>
+            The saved settings could not be loaded, so nothing can be changed now. Check your connection and refresh the page.
+          </p>
+        )}
         {savedSuccess && (
           <div
             style={{
@@ -153,6 +137,10 @@ export default function AdminSettingsPage() {
             <h2 style={{ fontSize: '1.1rem', fontWeight: 'bold', marginBottom: '16px', color: 'var(--color-dark)' }}>
               GST &amp; Pricing Computation
             </h2>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)', marginBottom: '16px' }}>
+              Customers see hardware prices before GST. The final price with GST and any service charges is shown only
+              in the admin Quotes list.
+            </p>
 
             <div className={styles.formGrid}>
               <div className={styles.formGroup}>
@@ -163,18 +151,6 @@ export default function AdminSettingsPage() {
                   onChange={(e) => setTax({ ...tax, shopStateCode: Number(e.target.value) })}
                   className={styles.formInput}
                 />
-              </div>
-
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Catalog Price Display Mode</label>
-                <select
-                  value={tax.displayMode || 'inclusive'}
-                  onChange={(e) => setTax({ ...tax, displayMode: e.target.value as any })}
-                  className={styles.formInput}
-                >
-                  <option value="inclusive">Inclusive of GST (Recommended for Retail)</option>
-                  <option value="exclusive">Exclusive of GST (+Tax added)</option>
-                </select>
               </div>
 
               <div className={styles.formGroup}>
@@ -208,7 +184,7 @@ export default function AdminSettingsPage() {
                     onChange={(e) => setTax({ ...tax, roundOff: e.target.checked })}
                   />
                   <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600 }}>
-                    Enable Round-Off Line (Rounds Grand Total to nearest whole rupee)
+                    Round the total to the nearest whole rupee
                   </span>
                 </label>
               </div>
@@ -229,16 +205,6 @@ export default function AdminSettingsPage() {
                   required
                   value={company.legalName || ''}
                   onChange={(e) => setCompany({ ...company, legalName: e.target.value })}
-                  className={styles.formInput}
-                />
-              </div>
-
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Shop GSTIN Number</label>
-                <input
-                  type="text"
-                  value={company.gstin || ''}
-                  onChange={(e) => setCompany({ ...company, gstin: e.target.value.toUpperCase() })}
                   className={styles.formInput}
                 />
               </div>
@@ -422,12 +388,12 @@ export default function AdminSettingsPage() {
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || loadState !== 'ready'}
               className="btn btn--primary"
               style={{ minHeight: '44px', padding: '0 28px' }}
             >
               <Save size={16} />
-              {saving ? 'Saving Settings...' : 'Save Settings'}
+              {loadState === 'loading' ? 'Loading Settings...' : saving ? 'Saving Settings...' : 'Save Settings'}
             </button>
           </div>
         </form>

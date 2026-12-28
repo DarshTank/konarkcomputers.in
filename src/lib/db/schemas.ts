@@ -1,5 +1,20 @@
 import { z } from 'zod';
 
+/**
+ * Every field optional, for updates that send only what changed. Defaults are
+ * dropped: `.partial()` alone keeps them, so saving one field would reset every
+ * other field that has a default.
+ */
+function updateSchema<S extends z.ZodRawShape>(schema: z.ZodObject<S>) {
+  const shape = Object.fromEntries(
+    Object.entries(schema.shape).map(([key, field]) => [
+      key,
+      field instanceof z.ZodDefault ? field.unwrap() : field,
+    ])
+  );
+  return z.object(shape as unknown as S).partial();
+}
+
 // ---------------------------------------------------------------------------
 // Primitive & Reusable Validators
 // ---------------------------------------------------------------------------
@@ -85,7 +100,7 @@ export const categoryInputSchema = categorySchema.omit({
 });
 
 /** Partial form of the input schema, for PUT/merge updates. */
-export const categoryUpdateSchema = categoryInputSchema.partial();
+export const categoryUpdateSchema = updateSchema(categoryInputSchema);
 
 // ---------------------------------------------------------------------------
 // Brand Schema
@@ -122,7 +137,7 @@ export const brandInputSchema = brandSchema.omit({
   updatedAt: true,
 });
 
-export const brandUpdateSchema = brandInputSchema.partial();
+export const brandUpdateSchema = updateSchema(brandInputSchema);
 
 // ---------------------------------------------------------------------------
 // Attribute Definition Schema
@@ -151,9 +166,9 @@ export const attributeDefinitionInputSchema = attributeDefinitionSchema.omit({
 });
 
 /** Editable fields of an attribute. categoryId and key identify it and stay fixed. */
-export const attributeDefinitionUpdateSchema = attributeDefinitionInputSchema
-  .omit({ categoryId: true, key: true })
-  .partial();
+export const attributeDefinitionUpdateSchema = updateSchema(
+  attributeDefinitionInputSchema.omit({ categoryId: true, key: true })
+);
 
 // ---------------------------------------------------------------------------
 // Product Schema
@@ -161,7 +176,11 @@ export const attributeDefinitionUpdateSchema = attributeDefinitionInputSchema
 
 export const productPricingSchema = z.object({
   pricePaise: z.number().int().nonnegative(),
-  priceIncludesGst: z.boolean().default(true),
+  costPaise: z.number().int().nonnegative().optional(),
+  profitBps: z.number().int().min(0).max(100000).optional(), // 1000 = 10%
+  roundUp: z.boolean().optional(),
+  // Product prices are kept before GST; see catalogPricing().
+  priceIncludesGst: z.boolean().default(false),
   gstRateBps: z.number().int().min(0).max(10000).default(1800), // 1800 = 18%
   hsnCode: hsnSchema,
   priceSet: z.boolean().optional(),
@@ -252,7 +271,7 @@ export const serviceItemInputSchema = serviceItemSchema.omit({
   updatedAt: true,
 });
 
-export const serviceItemUpdateSchema = serviceItemInputSchema.partial();
+export const serviceItemUpdateSchema = updateSchema(serviceItemInputSchema);
 
 // ---------------------------------------------------------------------------
 // Compatibility Rules Schema
@@ -282,7 +301,7 @@ export const compatibilityRuleInputSchema = compatibilityRuleSchema.omit({
   updatedAt: true,
 });
 
-export const compatibilityRuleUpdateSchema = compatibilityRuleInputSchema.partial();
+export const compatibilityRuleUpdateSchema = updateSchema(compatibilityRuleInputSchema);
 
 // ---------------------------------------------------------------------------
 // Settings Schemas
@@ -298,7 +317,6 @@ export const taxSettingsSchema = z.object({
 
 export const companySettingsSchema = z.object({
   legalName: z.string().min(1).max(150).default('Konark Computers'),
-  gstin: z.string().default(''),
   address: z.string().min(1).default('234-Vitt Bhavan, Near Gondal Road Flyover, Rajkot, Gujarat 360002, India'),
   phone: z.string().min(1).default('+91 942 642 9416'),
   email: z.string().email().default('omesh_tank@yahoo.com'),

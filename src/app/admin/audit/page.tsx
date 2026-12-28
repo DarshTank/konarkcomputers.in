@@ -108,13 +108,13 @@ export default function AdminAuditPage() {
                       : '-';
                     return (
                       <tr key={l.id || i}>
-                        <td>
+                        <td data-cell="title">
                           <code>{dateStr}</code>
                         </td>
-                        <td>
+                        <td data-label="Author">
                           <strong>{l.who}</strong>
                         </td>
-                        <td>
+                        <td data-label="Action">
                           <span
                             className={styles.statusPill}
                             style={{
@@ -135,11 +135,11 @@ export default function AdminAuditPage() {
                             {l.action}
                           </span>
                         </td>
-                        <td>{l.collection}</td>
-                        <td>
+                        <td data-label="Collection">{l.collection}</td>
+                        <td data-label="Doc ID">
                           <code>{l.docId}</code>
                         </td>
-                        <td>
+                        <td data-cell="wide" data-label="Diff Summary">
                           {l.after ? (
                             <pre
                               style={{

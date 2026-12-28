@@ -204,19 +204,20 @@ export default function AdminBrandsPage() {
                 ) : (
                   paginated.map((b, index) => (
                     <tr key={b.id} style={b.isActive ? undefined : { opacity: 0.6 }}>
-                      <td style={{ color: '#64748b' }}>{(currentPage - 1) * pageSize + index + 1}</td>
-                      <td>
+                      <td data-label="S.No." style={{ color: '#64748b' }}>{(currentPage - 1) * pageSize + index + 1}</td>
+                      <td data-cell="title">
                         <strong>{b.name}</strong>
                       </td>
-                      <td>
+                      <td data-label="Slug">
                         <code>{b.slug}</code>
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <span className={`${styles.statusPill} ${b.isActive ? styles.statusActive : styles.statusInactive}`}>
                           {b.isActive ? 'Visible' : 'Hidden'}
                         </span>
                       </td>
-                      <td style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                      <td data-cell="actions">
+                        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                         <button
                           type="button"
                           onClick={() => handleToggleVisibility(b)}
@@ -251,6 +252,7 @@ export default function AdminBrandsPage() {
                         >
                           <Trash2 size={14} />
                         </button>
+                        </div>
                       </td>
                     </tr>
                   ))

@@ -77,11 +77,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           type="button"
           onClick={() => setIsMobileNavOpen((prev) => !prev)}
           className={styles.hamburgerBtn}
-          aria-label="Toggle navigation menu"
+          aria-label="Toggle admin menu"
+          aria-expanded={isMobileNavOpen}
         >
           {isMobileNavOpen ? <X size={22} /> : <Menu size={22} />}
+          Admin Menu
         </button>
-        {/* <span className={styles.mobileBrandTitle}>Konark Admin</span> */}
+        <span className={styles.mobileBrandTitle}>{navItems.find((item) => item.href === pathname)?.label}</span>
       </header>
 
       {/* Mobile Backdrop */}

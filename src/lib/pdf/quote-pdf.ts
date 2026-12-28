@@ -3,18 +3,9 @@ import fs from 'fs';
 import path from 'path';
 import type { Quote } from '../db/types';
 import { getCategoryImage } from '../catalog/category-images';
-import { PRICE_NOTICE, PRICE_NOTICE_TITLE } from '../quote-notice';
-
-/**
- * Format date as DD-MM-YYYY (e.g. 18-09-2026)
- */
-function formatDateDDMMYYYY(seconds?: number): string {
-  const d = seconds ? new Date(seconds * 1000) : new Date();
-  const day = String(d.getDate()).padStart(2, '0');
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const year = d.getFullYear();
-  return `${day}-${month}-${year}`;
-}
+import { formatShopDate } from '../shop-date';
+import type { CustomerQuote } from '../pricing/customer-quote';
+import { CHARGES_NOTICE, CHARGES_NOTICE_TITLE, PRICE_NOTICE, PRICE_NOTICE_TITLE } from '../quote-notice';
 
 /**
  * Safely embed product or logo image (PNG / JPG) into PDF.
@@ -82,15 +73,15 @@ async function loadImage(pdfDoc: PDFDocument, url?: string) {
 
 /**
  * Generate official Konark Computers Quotation matching the exact signature layout:
- * - Header: Company Logo, Legal Name, Address, Contact, GSTIN, Customer details, Date
+ * - Header: Company Logo, Legal Name, Address, Contact, Customer details, Date
  * - Yellow Header Bar (Product | Total Rate)
  * - Grid rows with product image thumbnail and clean titles
  * - Empty continuation grid rows filling the sheet
- * - Vibrant Orange Summary Bar (Call Now | With GST | Total)
+ * - Vibrant Orange Summary Bar (Call Now | GST Extra | Total)
  * - Royal Blue Bar (Phone | Website | Founder Name)
  * - Footer: Terms & Conditions and Footer Note (editable from Admin settings), Bank details, Signatory
  */
-export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
+export async function generateQuotePdf(quote: CustomerQuote): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create();
   const page = pdfDoc.addPage([595.28, 841.89]); // Standard A4 in points
 
@@ -126,11 +117,10 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   const col3Width = 125; // Total Rate column
   const col2Width = tableWidth - col1Width - col3Width; // 324.28 pt Product column
 
-  const dateStr = formatDateDDMMYYYY(quote.createdAt?.seconds);
+  const dateStr = formatShopDate(quote.createdAt?.seconds);
   const customerName = (quote.customer?.name || 'Customer').trim();
   const company = quote.companySnapshot || {
     legalName: 'Konark Computers',
-    gstin: '24AAAAA0000A1Z5',
     address: '234-Vitt Bhavan, Near Gondal Road Flyover, Rajkot, Gujarat 360002, India',
     phone: '+91 942 642 9416',
     email: 'omesh_tank@yahoo.com',
@@ -211,20 +201,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
     color: textGray,
   });
 
-  if (company.gstin) {
-    const gstinStr = `GSTIN: ${company.gstin}`;
-    const gstinW = textWidth(fontBold, gstinStr, 8);
-    drawText(gstinStr, {
-      x: rightEdge - gstinW,
-      y: headerTop - 54,
-      size: 8,
-      font: fontBold,
-      color: textDark,
-    });
-  }
-
   // Divider rule below header
-  const headerDividerY = headerTop - 62;
+  const headerDividerY = headerTop - 54;
   page.drawLine({
     start: { x: leftMargin, y: headerDividerY },
     end: { x: rightEdge, y: headerDividerY },
@@ -302,57 +280,16 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
 
   // Footer space at bottom (Terms & Conditions, Footer note, Signatory)
   // (+22 pt over the original 100 for the price note above the terms)
-  const footerReservedHeight = 122;
+  // (+24 pt more for the GST & service charges note)
+  const footerReservedHeight = 146;
   const tableBottom = 16 + footerReservedHeight + bottomBarsHeight;
   const totalItemAreaHeight = tableTop - headerHeight - tableBottom;
 
-  // 8 uniform rows to reproduce the signature sheet
-  // Service charges are billed lines too: the table has to list them or the
-  // rows will not add up to the grand total printed at the foot of the page.
-  // CGST/SGST (or IGST) are drawn as rows of the table, the same as parts and
-  // service charges, so the sheet is one continuous list of what is billed.
-  // When prices include GST the tax is already inside the line totals above,
-  // so the rows below are a breakdown, not extra charges. Saying so is the
-  // difference between a document that adds up and one that looks wrong.
-  const allLinesInclusive = [...quote.items, ...(quote.serviceItems ?? [])]
-    .every((item) => item.priceIncludesGst);
-  const taxSuffix = allLinesInclusive ? ' - included above' : '';
-
-  const gstPercent = (quote.taxSnapshot?.defaultGstRateBps ?? 1800) / 100;
-  const taxRowLabels: Array<{ label: string; amountPaise: number }> =
-    quote.totals.igstPaise > 0
-      ? [{ label: `IGST (${gstPercent}%)${taxSuffix}`, amountPaise: quote.totals.igstPaise }]
-      : [
-          { label: `CGST (${gstPercent / 2}%)${taxSuffix}`, amountPaise: quote.totals.cgstPaise },
-          { label: `SGST (${gstPercent / 2}%)${taxSuffix}`, amountPaise: quote.totals.sgstPaise },
-        ];
-  if (quote.totals.roundOffPaise !== 0) {
-    taxRowLabels.push({ label: 'Round Off', amountPaise: quote.totals.roundOffPaise });
-  }
-
-  type BilledRow = {
-    item: {
-      name: string;
-      qty: number;
-      lineTotalPaise: number;
-      unitPricePaise?: number;
-      imageUrl?: string;
-      categoryId?: string;
-    };
-    isService: boolean;
-  };
-
-  const billedRows: BilledRow[] = [
-    ...quote.items.map((item) => ({ item, isService: false })),
-    ...(quote.serviceItems ?? []).map((item) => ({ item, isService: true })),
-    // isService keeps the image cell blank, which is what a tax line wants too.
-    ...taxRowLabels.map(({ label, amountPaise }) => ({
-      item: { name: label, qty: 1, lineTotalPaise: amountPaise },
-      isService: true,
-    })),
-  ];
+  // 8 uniform rows to reproduce the signature sheet. The parts and nothing
+  // else: GST, service charges and the round-off are never shown to customers.
+  const billedRows = quote.items;
   // Never cap this: a cap silently drops billed lines off the document, so a
-  // long quote would print without its last rows (and without its tax lines).
+  // long quote would print without its last rows.
   // Rows get shorter instead, which is the safe way to run out of space.
   const totalRowsCount = Math.max(8, billedRows.length);
   const rowHeight = totalItemAreaHeight / totalRowsCount;
@@ -408,8 +345,8 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   let currentY = headerY;
 
   for (let i = 0; i < totalRowsCount; i++) {
-    const row = billedRows[i];
-    const item = row?.item;
+    // Undefined for the empty rows that fill the sheet.
+    const item: (typeof billedRows)[number] | undefined = billedRows[i];
     const rowY = currentY - rowHeight;
 
     // Row border
@@ -440,12 +377,12 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
 
     if (item) {
       // Draw product image in Col 1. Products fall back to their category
-      // illustration; service charges are not goods and are left blank.
+      // illustration.
       // The PNG twin is used because pdf-lib cannot embed WebP.
       const categoryPng = item.categoryId
         ? getCategoryImage(item.categoryId)?.replace(/\.webp$/, '.png')
         : null;
-      const rowImageUrl = row.isService ? undefined : item.imageUrl || categoryPng || undefined;
+      const rowImageUrl = item.imageUrl || categoryPng || undefined;
 
       try {
         const imageEmbed = await loadImage(pdfDoc, rowImageUrl);
@@ -587,9 +524,10 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
     color: greenCall,
   });
 
-  // Tax note in middle ("With GST")
-  drawText('With GST', {
-    x: leftMargin + col1Width + col2Width - 72,
+  // Tax note in middle
+  const taxNote = 'Hardware Estimate (GST Extra)';
+  drawText(taxNote, {
+    x: leftMargin + col1Width + col2Width - textWidth(fontBold, taxNote, 10.5) - 14,
     y: orangeY + 8,
     size: 10.5,
     font: fontBold,
@@ -684,12 +622,16 @@ export async function generateQuotePdf(quote: Quote): Promise<Uint8Array> {
   // ═══════════════════════════════════════════════════════════════════════════
   let footerY = blueY - 14;
 
-  // Price note (fixed wording, see lib/quote-notice.ts), wrapped to the table width
-  {
+  // Fixed notes (wording in lib/quote-notice.ts), wrapped to the table width
+  const notices = [
+    { title: CHARGES_NOTICE_TITLE, text: CHARGES_NOTICE },
+    { title: PRICE_NOTICE_TITLE, text: PRICE_NOTICE },
+  ];
+  for (const notice of notices) {
     const size = 7.6;
-    const label = `${PRICE_NOTICE_TITLE}: `;
+    const label = `${notice.title}: `;
     const labelW = textWidth(fontBold, label, size);
-    const words = PRICE_NOTICE.split(' ');
+    const words = notice.text.split(' ');
     const lines: string[] = [];
     let current = '';
     for (const word of words) {

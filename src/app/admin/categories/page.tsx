@@ -310,24 +310,24 @@ export default function AdminCategoriesPage() {
 
                       rows.push(
                         <tr key={c.id}>
-                          <td>
+                          <td data-label="Group">
                             <span style={{ color: '#64748b', fontWeight: 600 }}>
                               {groupName}
                             </span>
                           </td>
-                          <td>
+                          <td data-label="Image">
                             <CategoryThumb category={c} />
                           </td>
-                          <td>
+                          <td data-cell="title">
                             <strong>{c.name}</strong>
                           </td>
-                          <td>
+                          <td data-label="Slug">
                             <code>{c.slug}</code>
                           </td>
-                          <td>
+                          <td data-label="Device Scope">
                             <span style={{ textTransform: 'capitalize' }}>{c.deviceScope}</span>
                           </td>
-                          <td>
+                          <td data-label="Status">
                             <span
                               className={`${styles.statusPill} ${
                                 c.isActive ? styles.statusActive : styles.statusInactive
@@ -336,7 +336,7 @@ export default function AdminCategoriesPage() {
                               {c.isActive ? 'Active' : 'Inactive'}
                             </span>
                           </td>
-                          <td>
+                          <td data-cell="actions">
                             <button
                               type="button"
                               onClick={() => {

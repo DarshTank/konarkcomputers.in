@@ -11,11 +11,41 @@ import {
   Eye,
   User,
   Package,
+  Trash2,
   X,
 } from 'lucide-react';
 import styles from '../admin.module.css';
 import Pagination from '../components/Pagination';
+import { QuoteFinalCell, QuoteHardwareCell } from '../components/QuotePriceCell';
 import { useDialog } from '@/components/Dialog/DialogProvider';
+
+/** The rows above the final price, which they add up to. */
+function priceRows(quote: Quote): [label: string, amountPaise: number][] {
+  const { adminPricing: admin, totals } = quote;
+  const rows: [string, number][] = admin
+    ? [
+        ['Hardware (before GST)', admin.hardwarePaise],
+        ...admin.services.map((s): [string, number] => [s.name, s.amountPaise]),
+        [`GST (${admin.gstType})`, admin.gstPaise],
+        ['Round Off', admin.roundOffPaise],
+      ]
+    : [
+        ['Taxable Value', totals?.taxablePaise || 0],
+        ['CGST', totals?.cgstPaise || 0],
+        ['SGST', totals?.sgstPaise || 0],
+        ['IGST', totals?.igstPaise || 0],
+        ['Round Off', totals?.roundOffPaise || 0],
+      ];
+  return rows.filter(([, amountPaise], index) => index === 0 || amountPaise !== 0);
+}
+
+const STATUS_LABELS: Record<QuoteStatus, string> = {
+  new: 'New',
+  contacted: 'Contacted',
+  converted: 'Converted (Sold)',
+  expired: 'Expired',
+  cancelled: 'Cancelled',
+};
 
 export default function AdminQuotesPage() {
   const dialog = useDialog();
@@ -27,6 +57,9 @@ export default function AdminQuotesPage() {
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   // Status edit modal & Details inspector
   const [selectedQuote, setSelectedQuote] = useState<Quote | null>(null);
@@ -48,6 +81,79 @@ export default function AdminQuotesPage() {
   useEffect(() => {
     loadQuotes();
   }, [loadQuotes]);
+
+  const handleDelete = async (quote: Quote) => {
+    const confirmed = await dialog.confirm({
+      title: `Delete quotation ${quote.quoteNumber}?`,
+      message: `The quotation for ${quote.customer?.name || 'this customer'} will be removed permanently, and the customer's link and PDF download will stop working.`,
+      confirmLabel: 'Delete quotation',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+    try {
+      const res = await fetch(`/api/admin/quotes?id=${encodeURIComponent(quote.id)}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        await dialog.alert({ title: 'Quotation not deleted', message: data?.error || 'Failed to delete the quotation.', tone: 'error' });
+        return;
+      }
+      setQuotes((prev) => prev.filter((q) => q.id !== quote.id));
+      setSelectedIds((ids) => ids.filter((id) => id !== quote.id));
+    } catch {
+      await dialog.alert({ title: 'Quotation not deleted', message: 'Check your connection and try again.', tone: 'error' });
+    }
+  };
+
+  const runBulk = async (body: { operation: 'delete' } | { operation: 'status'; status: QuoteStatus }) => {
+    const title = body.operation === 'delete' ? 'Quotations not deleted' : 'Status not updated';
+    setBulkBusy(true);
+    try {
+      const res = await fetch('/api/admin/quotes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...body, ids: selectedIds }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        await dialog.alert({ title, message: data?.error || 'The bulk action failed.', tone: 'error' });
+        return;
+      }
+      setSelectedIds([]);
+      await loadQuotes();
+      if (data?.failed) {
+        await dialog.alert({
+          title: 'Some quotations were not changed',
+          message: `${data.done} done, ${data.failed} failed. The list now shows the current state.`,
+          tone: 'error',
+        });
+      }
+    } catch {
+      await dialog.alert({ title, message: 'Check your connection and try again.', tone: 'error' });
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const selectedCount = `${selectedIds.length} quotation${selectedIds.length === 1 ? '' : 's'}`;
+
+  const handleBulkStatus = async (status: QuoteStatus) => {
+    const confirmed = await dialog.confirm({
+      title: `Mark ${selectedCount} as ${STATUS_LABELS[status]}?`,
+      message: 'The new status replaces the current one on every selected quotation.',
+      confirmLabel: 'Change status',
+    });
+    if (confirmed) await runBulk({ operation: 'status', status });
+  };
+
+  const handleBulkDelete = async () => {
+    const confirmed = await dialog.confirm({
+      title: `Delete ${selectedCount}?`,
+      message: "They will be removed permanently, and the customers' links and PDF downloads will stop working.",
+      confirmLabel: `Delete ${selectedCount}`,
+      tone: 'danger',
+    });
+    if (confirmed) await runBulk({ operation: 'delete' });
+  };
 
   const handleUpdateStatus = async () => {
     if (!selectedQuote) return;
@@ -79,6 +185,12 @@ export default function AdminQuotesPage() {
   useEffect(() => {
     setCurrentPage(1);
   }, [searchTerm, selectedStatus]);
+
+  // Only rows on screen can be selected, so a bulk action never touches a
+  // quotation the admin can no longer see.
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [searchTerm, selectedStatus, currentPage, pageSize]);
 
   const filtered = quotes.filter((q) => {
     if (!searchTerm.trim()) return true;
@@ -139,20 +251,59 @@ export default function AdminQuotesPage() {
               </select>
             </div>
 
-            <span style={{ fontSize: 'var(--text-xs)', color: '#64748b' }}>
-              {filtered.length} quotations found
-            </span>
+            {selectedIds.length > 0 ? (
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <strong style={{ fontSize: 'var(--text-xs)', color: '#0f172a' }}>{selectedIds.length} selected</strong>
+                <select
+                  value=""
+                  disabled={bulkBusy}
+                  onChange={(e) => handleBulkStatus(e.target.value as QuoteStatus)}
+                  className={styles.filterSelect}
+                  aria-label="Change status of selected quotations"
+                >
+                  <option value="" disabled>Change status to...</option>
+                  {Object.entries(STATUS_LABELS).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className={styles.btnSecondary}
+                  style={{ color: '#dc2626' }}
+                  disabled={bulkBusy}
+                  onClick={handleBulkDelete}
+                >
+                  <Trash2 size={14} /> {bulkBusy ? 'Working...' : 'Delete selected'}
+                </button>
+                <button type="button" className={styles.btnSecondary} disabled={bulkBusy} onClick={() => setSelectedIds([])}>
+                  Clear
+                </button>
+              </div>
+            ) : (
+              <span style={{ fontSize: 'var(--text-xs)', color: '#64748b' }}>
+                {filtered.length} quotations found
+              </span>
+            )}
           </div>
 
           <div style={{ overflowX: 'auto' }}>
             <table className={`${styles.dataTable} ${styles.quotesTable}`}>
               <thead>
                 <tr>
+                  <th data-cell="select">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all visible quotations"
+                      checked={paginatedQuotes.length > 0 && paginatedQuotes.every((q) => selectedIds.includes(q.id))}
+                      onChange={(e) => setSelectedIds(e.target.checked ? paginatedQuotes.map((q) => q.id) : [])}
+                    />
+                  </th>
                   <th className={styles.quoteNumberColumn}>Quote #</th>
                   <th className={styles.quoteDateColumn}>Date</th>
                   <th className={styles.quoteCustomerColumn}>Customer Details</th>
                   <th className={styles.quoteItemsColumn}>Products / Items</th>
-                  <th className={styles.quoteTotalColumn}>Grand Total</th>
+                  <th className={styles.quoteTotalColumn}>Hardware Total</th>
+                  <th className={styles.quoteTotalColumn}>Final Price</th>
                   <th className={styles.quoteStatusColumn}>Status</th>
                   <th className={styles.quoteActionsColumn}>Actions</th>
                 </tr>
@@ -166,7 +317,17 @@ export default function AdminQuotesPage() {
 
                     return (
                       <tr key={q.id}>
-                        <td className={styles.quoteNumberColumn}>
+                        <td data-cell="select">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select quotation ${q.quoteNumber}`}
+                            checked={selectedIds.includes(q.id)}
+                            onChange={(e) =>
+                              setSelectedIds((ids) => (e.target.checked ? [...ids, q.id] : ids.filter((id) => id !== q.id)))
+                            }
+                          />
+                        </td>
+                        <td data-cell="title" className={styles.quoteNumberColumn}>
                           <button
                             type="button"
                             onClick={() => {
@@ -189,10 +350,10 @@ export default function AdminQuotesPage() {
                             {q.quoteNumber}
                           </button>
                         </td>
-                        <td className={styles.quoteDateColumn} style={{ fontSize: '0.8rem' }}>
+                        <td data-label="Date" className={styles.quoteDateColumn} style={{ fontSize: '0.8rem' }}>
                           {dateStr}
                         </td>
-                        <td className={styles.quoteCustomerColumn}>
+                        <td data-label="Customer" className={styles.quoteCustomerColumn}>
                           <div>
                             <strong>{q.customer?.name}</strong>
                             {q.customer?.company && (
@@ -208,8 +369,8 @@ export default function AdminQuotesPage() {
                             </div>
                           </div>
                         </td>
-                        <td className={styles.quoteItemsColumn}>
-                          <div style={{ maxWidth: '320px' }}>
+                        <td data-cell="wide" data-label="Products" className={styles.quoteItemsColumn}>
+                          <div style={{ maxWidth: '240px' }}>
                             <div style={{ fontWeight: 700, fontSize: '0.78rem', color: '#0f172a' }}>
                               {q.items?.length || 0} {q.items?.length === 1 ? 'item' : 'items'}
                             </div>
@@ -238,12 +399,13 @@ export default function AdminQuotesPage() {
                             </div>
                           </div>
                         </td>
-                        <td className={styles.quoteTotalColumn}>
-                          <strong style={{ fontSize: '0.9rem', color: '#0f172a' }}>
-                            {formatPaise(q.totals?.grandTotalPaise || 0)}
-                          </strong>
+                        <td data-label="Hardware Total" className={styles.quoteTotalColumn}>
+                          <QuoteHardwareCell quote={q} />
                         </td>
-                        <td className={styles.quoteStatusColumn}>
+                        <td data-label="Final Price" className={styles.quoteTotalColumn}>
+                          <QuoteFinalCell quote={q} />
+                        </td>
+                        <td data-label="Status" className={styles.quoteStatusColumn}>
                           <button
                             type="button"
                             onClick={() => {
@@ -276,8 +438,8 @@ export default function AdminQuotesPage() {
                             {q.status}
                           </button>
                         </td>
-                        <td className={styles.quoteActionsColumn}>
-                          <div style={{ display: 'flex', gap: '6px' }}>
+                        <td data-cell="actions" className={styles.quoteActionsColumn}>
+                          <div style={{ display: 'flex' }}>
                             <button
                               type="button"
                               onClick={() => {
@@ -306,6 +468,16 @@ export default function AdminQuotesPage() {
                             >
                               <Download size={14} />
                             </a>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(q)}
+                              className={styles.actionBtn}
+                              title="Delete"
+                              aria-label={`Delete quotation ${q.quoteNumber}`}
+                              style={{ color: '#dc2626' }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -313,7 +485,7 @@ export default function AdminQuotesPage() {
                   })
                 ) : (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: 'center', padding: '36px', color: '#64748b' }}>
+                    <td colSpan={9} style={{ textAlign: 'center', padding: '36px', color: '#64748b' }}>
                       {loading ? 'Loading quotations...' : 'No quotations matching criteria found.'}
                     </td>
                   </tr>
@@ -339,7 +511,7 @@ export default function AdminQuotesPage() {
         <div className={styles.modalOverlay}>
           <div
             className={styles.modalCard}
-            style={{ maxWidth: '780px', width: '92%', maxHeight: '90vh', overflowY: 'auto' }}
+            style={{ maxWidth: '780px' }}
           >
             {/* Modal Header */}
             <div
@@ -512,7 +684,7 @@ export default function AdminQuotesPage() {
               </div>
 
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                <table className={styles.quoteItems} style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
                   <thead style={{ background: '#f1f5f9' }}>
                     <tr style={{ borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
                       <th style={{ padding: '8px 12px' }}>Product</th>
@@ -537,13 +709,13 @@ export default function AdminQuotesPage() {
                             {it.specsSummary ? ` • ${it.specsSummary}` : ''}
                           </div>
                         </td>
-                        <td style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 700 }}>
+                        <td data-label="Qty" style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 700 }}>
                           {it.qty}
                         </td>
-                        <td style={{ padding: '10px 12px', textAlign: 'right', color: '#475569' }}>
+                        <td data-label="Unit Rate" style={{ padding: '10px 12px', textAlign: 'right', color: '#475569', whiteSpace: 'nowrap' }}>
                           {formatPaise(it.unitPricePaise)}
                         </td>
-                        <td style={{ padding: '10px 12px', textAlign: 'right', fontWeight: 700 }}>
+                        <td data-label="Total Rate" style={{ padding: '10px 12px', textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>
                           {formatPaise(it.lineTotalPaise || it.unitPricePaise * it.qty)}
                         </td>
                       </tr>
@@ -563,7 +735,7 @@ export default function AdminQuotesPage() {
             >
               <div
                 style={{
-                  minWidth: '260px',
+                  minWidth: 'min(260px, 100%)',
                   background: '#f8fafc',
                   border: '1px solid #e2e8f0',
                   borderRadius: '8px',
@@ -571,28 +743,15 @@ export default function AdminQuotesPage() {
                   fontSize: '0.8rem',
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                  <span style={{ color: '#64748b' }}>Taxable Value:</span>
-                  <span>{formatPaise(selectedQuote.totals?.taxablePaise || 0)}</span>
-                </div>
-                {selectedQuote.totals?.cgstPaise > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                    <span style={{ color: '#64748b' }}>CGST:</span>
-                    <span>{formatPaise(selectedQuote.totals.cgstPaise)}</span>
+                {priceRows(selectedQuote).map(([label, amountPaise]) => (
+                  <div
+                    key={label}
+                    style={{ display: 'flex', justifyContent: 'space-between', gap: '16px', marginBottom: '4px' }}
+                  >
+                    <span style={{ color: '#64748b' }}>{label}:</span>
+                    <span>{formatPaise(amountPaise)}</span>
                   </div>
-                )}
-                {selectedQuote.totals?.sgstPaise > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                    <span style={{ color: '#64748b' }}>SGST:</span>
-                    <span>{formatPaise(selectedQuote.totals.sgstPaise)}</span>
-                  </div>
-                )}
-                {selectedQuote.totals?.igstPaise > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                    <span style={{ color: '#64748b' }}>IGST:</span>
-                    <span>{formatPaise(selectedQuote.totals.igstPaise)}</span>
-                  </div>
-                )}
+                ))}
                 <div
                   style={{
                     display: 'flex',
@@ -605,9 +764,20 @@ export default function AdminQuotesPage() {
                     color: '#0f172a',
                   }}
                 >
-                  <span>Grand Total (With GST):</span>
-                  <span>{formatPaise(selectedQuote.totals?.grandTotalPaise || 0)}</span>
+                  <span>{selectedQuote.adminPricing ? 'Final Price:' : 'Grand Total (With GST):'}</span>
+                  <span>
+                    {formatPaise(
+                      selectedQuote.adminPricing?.finalTotalPaise ?? selectedQuote.totals?.grandTotalPaise ?? 0
+                    )}
+                  </span>
                 </div>
+                {selectedQuote.adminPricing && (
+                  <p style={{ margin: '8px 0 0', maxWidth: '320px', fontSize: '0.7rem', color: '#64748b' }}>
+                    For shop reference only. The customer sees the hardware estimate of{' '}
+                    {formatPaise(selectedQuote.totals.grandTotalPaise)} with GST extra.
+                    {selectedQuote.adminPricing.services.length === 0 && ' No service charge applies to these items.'}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -624,7 +794,7 @@ export default function AdminQuotesPage() {
               <h4 style={{ margin: '0 0 10px', fontSize: '0.85rem', fontWeight: 700, color: '#0f172a' }}>
                 Update Lead Status &amp; Shop Notes
               </h4>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: '12px' }}>
                 <div>
                   <label className={styles.formLabel}>Lead Status</label>
                   <select
@@ -665,7 +835,7 @@ export default function AdminQuotesPage() {
                 borderTop: '1px solid #e2e8f0',
               }}
             >
-              <div style={{ display: 'flex', gap: '8px' }}>
+              <div className={styles.modalLinks}>
                 <Link
                   href={`/quote/${selectedQuote.publicToken}`}
                   target="_blank"

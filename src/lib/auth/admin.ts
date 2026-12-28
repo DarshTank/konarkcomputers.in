@@ -6,7 +6,7 @@
 
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
-import { isAllowedAdminEmail } from '@/lib/constants/auth';
+import { isAdminClaims } from '@/lib/constants/auth';
 import type { AdminRole } from '@/lib/db/types';
 
 export interface VerifiedUser {
@@ -41,7 +41,7 @@ function parseCookies(header: string | null): Array<{ name: string; value: strin
  * project ever allowed email/password sign-up, someone could otherwise
  * register an allowlisted address with a password and be treated as admin.
  */
-export async function verifyAdminRequest(request: Request): Promise<VerifiedUser | null> {
+export async function verifyAdminRequest(request: { headers: Pick<Headers, 'get'> }): Promise<VerifiedUser | null> {
   if (!isAuthConfigured()) return null;
   try {
     const supabase = createServerClient(
@@ -56,17 +56,10 @@ export async function verifyAdminRequest(request: Request): Promise<VerifiedUser
       }
     );
     const { data, error } = await supabase.auth.getClaims();
-    if (error || !data?.claims) return null;
+    if (error || !data?.claims || !isAdminClaims(data.claims)) return null;
 
-    const claims = data.claims as { sub?: string; email?: string; amr?: Array<{ method?: string }> };
-    // Google sign-in (signInWithIdToken) is recorded as 'oauth'; 'id_token' is
-    // accepted too in case Supabase ever reports that grant separately.
-    const viaGoogle =
-      Array.isArray(claims.amr) &&
-      claims.amr.some((entry) => entry?.method === 'oauth' || entry?.method === 'id_token');
-    const email = (claims.email || '').trim().toLowerCase();
-    if (!claims.sub || !viaGoogle || !isAllowedAdminEmail(email)) return null;
-    return { uid: claims.sub, email, role: 'admin' };
+    const claims = data.claims as { sub: string; email: string };
+    return { uid: claims.sub, email: claims.email.trim().toLowerCase(), role: 'admin' };
   } catch {
     return null;
   }

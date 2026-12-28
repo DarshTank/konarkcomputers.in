@@ -10,6 +10,7 @@ import { isQuoteEnabled } from '@/lib/db/settings';
 import { parseQuoteSort } from '@/lib/db/product-order';
 
 const PAGE_SIZE = 24;
+const MAX_PAGE = 1000;
 
 /** Only real categories get a (cached) brand list. */
 async function isKnownCategory(category: string): Promise<boolean> {
@@ -32,10 +33,21 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ products: ids.length ? await getQuoteProductsByIds(ids) : [] });
     }
 
-    const page = Math.max(1, Math.floor(Number(params.get('page'))) || 1);
+    const page = Math.min(MAX_PAGE, Math.max(1, Math.floor(Number(params.get('page'))) || 1));
     const pageSize = Math.min(48, Math.max(1, Math.floor(Number(params.get('pageSize'))) || PAGE_SIZE));
+    // Pages are cached per category and stock filter, so made-up values must not
+    // reach the cache's keys: an unknown category has no products anyway.
     const category = params.get('category') || 'all';
-    const stock = params.get('stock') || 'all';
+    if (category !== 'all' && !(await isKnownCategory(category))) {
+      return NextResponse.json({
+        products: [],
+        searchedAllCategories: false,
+        brands: [],
+        brand: 'all',
+        pagination: { page: 1, pageSize, total: 0, totalPages: 1 },
+      });
+    }
+    const stock = params.get('stock') === 'in_stock' ? 'in_stock' : 'all';
 
     const search = (params.get('search') || '').trim().slice(0, 100);
     const sort = parseQuoteSort(params.get('sort'));
@@ -45,7 +57,7 @@ export async function GET(request: NextRequest) {
     // In a category, the brands that have products there (for the brand
     // dropdown). Only a brand from this list is accepted as a filter, so made-up
     // values never reach the page cache's keys.
-    const brands = category !== 'all' && (await isKnownCategory(category)) ? await getQuoteCategoryBrands(category) : [];
+    const brands = category !== 'all' ? await getQuoteCategoryBrands(category) : [];
     const requestedBrand = params.get('brand') || 'all';
     const brand = brands.some((option) => option.id === requestedBrand) ? requestedBrand : 'all';
 

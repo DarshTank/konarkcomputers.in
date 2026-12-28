@@ -25,7 +25,6 @@ const SEED_TAX_SETTINGS: TaxSettings = {
 
 const SEED_COMPANY_SETTINGS: CompanySettings = {
   legalName: 'Konark Computers',
-  gstin: '24AAAAA0000A1Z5',
   address: '234-Vitt Bhavan, Near Gondal Road Flyover, Rajkot, Gujarat 360002, India',
   phone: '+91 942 642 9416',
   email: 'omesh_tank@yahoo.com',
@@ -58,21 +57,26 @@ function remember(id: SettingId, value: unknown) {
   lastKnown.set(id, value);
 }
 
-/** The stored row merged over `seed`, or `seed` when there is no row. */
+/** The stored row merged over `seed`, or `seed` when there is no row. Throws if it cannot be read. */
+async function loadSetting<T extends object>(id: SettingId, seed: T): Promise<T> {
+  const stored = await getDoc<T & { id?: string }>('settings', id);
+  let value = seed;
+  if (stored) {
+    const { id: _id, ...fields } = stored;
+    value = { ...seed, ...fields } as T;
+  }
+  remember(id, value);
+  return value;
+}
+
+/** For customer pages: cached for a moment, and never throws. */
 async function readSetting<T extends object>(id: SettingId, seed: T): Promise<T> {
   const cached = memo.get(id);
   if (cached && cached.expiresAt > Date.now()) return cached.value as T;
   if (!isSupabaseConfigured()) return (lastKnown.get(id) as T | undefined) ?? seed;
 
   try {
-    const stored = await getDoc<T & { id?: string }>('settings', id);
-    let value = seed;
-    if (stored) {
-      const { id: _id, ...fields } = stored;
-      value = { ...seed, ...fields } as T;
-    }
-    remember(id, value);
-    return value;
+    return await loadSetting(id, seed);
   } catch (error) {
     unstable_rethrow(error); // Next.js control flow (e.g. dynamic rendering), not a failure
     // Pages should keep rendering through a brief outage with the last value
@@ -89,7 +93,8 @@ async function writeSetting<T extends object>(
   partial: Partial<T>,
   audit?: { who: string; action: string }
 ): Promise<T> {
-  const current = await readSetting(id, seed);
+  // Not readSetting: merging into its fallback would overwrite the real values.
+  const current = await loadSetting(id, seed);
   const merged = { ...current, ...partial } as T;
   await putDoc('settings', id, merged as Record<string, unknown>);
   remember(id, merged);
@@ -144,6 +149,15 @@ export async function setCompanySettings(
 // ---------------------------------------------------------------------------
 // Tax settings (GST calculation, state code, round off, validity days)
 // ---------------------------------------------------------------------------
+
+/** The saved settings for the admin's edit form. Throws rather than offer defaults to save. */
+export async function getEditableSettings(): Promise<{ tax: TaxSettings; company: CompanySettings }> {
+  const [tax, company] = await Promise.all([
+    loadSetting<TaxSettings>('tax', SEED_TAX_SETTINGS),
+    loadSetting<CompanySettings>('company', SEED_COMPANY_SETTINGS),
+  ]);
+  return { tax, company };
+}
 
 export async function getTaxSettings(): Promise<TaxSettings> {
   return readSetting<TaxSettings>('tax', SEED_TAX_SETTINGS);

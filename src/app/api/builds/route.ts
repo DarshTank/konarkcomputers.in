@@ -8,7 +8,6 @@ import { checkSharedRateLimit, rateLimitKey, PUBLIC_API_POLICY } from '@/lib/rat
 const requestSchema = z.object({
   platform: z.enum(['intel', 'ryzen']),
   budgetPaise: z.number().int().positive().max(1000000000),
-  customerStateCode: z.number().int().min(1).max(37).optional(),
 });
 
 export const dynamic = 'force-dynamic';

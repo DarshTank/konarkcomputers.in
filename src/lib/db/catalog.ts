@@ -33,6 +33,16 @@ export interface CatalogData {
   quoteSettings: QuoteSettings;
 }
 
+/**
+ * A product as customers may receive it. Browsers can read everything a page
+ * is sent, so the shop's cost price, profit and staff details are left out.
+ */
+function customerProduct(product: Product): Product {
+  const { priceSource: _priceSource, ...rest } = product;
+  const { costPaise: _costPaise, profitBps: _profitBps, roundUp: _roundUp, ...pricing } = product.pricing;
+  return { ...rest, pricing, createdBy: '' };
+}
+
 export interface CatalogSnapshot extends CatalogData {
   catalogVersion: string;
 }
@@ -132,7 +142,7 @@ async function loadCatalogSnapshot(): Promise<CatalogSnapshot> {
   const published = allProducts.filter((product) => product.isPublished === true && brandVisible(product));
   const products = published.filter(
     (product) => product.isActive && product.pricing.priceSet !== false && product.pricing.pricePaise > 0
-  );
+  ).map(customerProduct);
   const versions = published.map((product) => timestampValue(product.updatedAt));
 
   return {
@@ -213,16 +223,26 @@ export interface QuoteCatalogMetadata {
   services: ServiceItem[];
 }
 
-/** Products customers can see, per category id. */
-async function countCustomerVisibleProducts(): Promise<Map<string, number>> {
+/** Products customers can see per category id, and the spec values they use. */
+async function summarizeCustomerVisibleProducts(): Promise<{
+  counts: Map<string, number>;
+  /** Keys are `category|spec|value`. */
+  usedValues: Set<string>;
+}> {
   const [products, visible] = await Promise.all([getCachedProducts(), getBrandVisibilityFilter()]);
   const counts = new Map<string, number>();
+  const usedValues = new Set<string>();
   for (const product of products) {
     if (product.isActive === true && product.isPublished === true && visible(product)) {
       counts.set(product.categoryId, (counts.get(product.categoryId) ?? 0) + 1);
+      for (const [key, value] of Object.entries(product.specs ?? {})) {
+        for (const single of Array.isArray(value) ? value : [value]) {
+          usedValues.add(`${product.categoryId}|${key}|${single}`);
+        }
+      }
     }
   }
-  return counts;
+  return { counts, usedValues };
 }
 
 async function loadQuoteCatalogMetadata(): Promise<QuoteCatalogMetadata> {
@@ -245,16 +265,26 @@ async function loadQuoteCatalogMetadata(): Promise<QuoteCatalogMetadata> {
     // productCount counts every product, including unpublished, switched-off and
     // hidden-brand ones, so a category could appear and then show nothing. Count
     // what customers can actually see instead (from the cached shards).
-    const visibleCounts = await countCustomerVisibleProducts().catch((error) => {
+    const visible = await summarizeCustomerVisibleProducts().catch((error) => {
       unstable_rethrow(error);
       console.warn('Could not count visible products; using stored counts:', error);
       return null;
     });
-    const withCounts = visibleCounts
-      ? categories.map((category) => ({ ...category, productCount: visibleCounts.get(category.id) ?? 0 }))
+    const withCounts = visible
+      ? categories.map((category) => ({ ...category, productCount: visible.counts.get(category.id) ?? 0 }))
       : categories;
+    // The admin lists hold every socket and generation ever sold; customers
+    // are offered only the choices that find a product.
+    const withUsedOptions = visible
+      ? attributes.map((attribute) => ({
+          ...attribute,
+          options: (attribute.options ?? []).filter((option) =>
+            visible.usedValues.has(`${attribute.categoryId}|${attribute.key}|${option}`)
+          ),
+        }))
+      : attributes;
 
-    return { categories: withCounts, attributes, rules, services, taxSettings };
+    return { categories: withCounts, attributes: withUsedOptions, rules, services, taxSettings };
   } catch (error) {
     unstable_rethrow(error);
     console.warn('Error loading quote catalog metadata:', error);
@@ -337,7 +367,7 @@ async function loadQuoteProductPage(
   const products: Product[] = ordered
     .slice((page - 1) * pageSize, page * pageSize)
     .map((product) => ({
-      ...product,
+      ...customerProduct(product),
       warrantyMonths: product.warrantyMonths > 0 ? product.warrantyMonths : 12,
     }));
 
@@ -408,7 +438,7 @@ export async function getQuoteProductsByIds(ids: string[]): Promise<Product[]> {
         wanted.has(product.id) && product.isActive === true && product.isPublished === true && brandVisible(product)
     )
     .map((product) => ({
-      ...product,
+      ...customerProduct(product),
       warrantyMonths: product.warrantyMonths > 0 ? product.warrantyMonths : 12,
     }));
 }
@@ -605,7 +635,7 @@ export async function searchQuoteProducts(
           .map(({ product }) => product);
 
   const products = ranked.slice((page - 1) * pageSize, page * pageSize).map((product) => ({
-    ...product,
+    ...customerProduct(product),
     warrantyMonths: product.warrantyMonths > 0 ? product.warrantyMonths : 12,
   }));
 

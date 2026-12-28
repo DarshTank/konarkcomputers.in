@@ -7,11 +7,14 @@ import {
   invalidateProductCaches,
 } from '@/lib/db/product-cache';
 import { verifyAdminRequest, unauthorizedResponse } from '@/lib/auth/admin';
-import { productInputSchema } from '@/lib/db/schemas';
+import { refreshBudgetRangesForNewProduct } from '@/lib/builds/budget-ranges';
+import { productInputSchema, productPricingSchema } from '@/lib/db/schemas';
 import { withBuildFields } from '@/lib/builds/eligibility';
 import type { AttributeDefinition, PriceConfidence, Product } from '@/lib/db/types';
 import { adjustCategoryProductCount, moveCategoryProduct } from '@/lib/db/category-counts';
 import { missingRequiredSpecs } from '@/lib/catalog/pc-specs';
+import { platformConflict } from '@/lib/catalog/cpu-platforms';
+import { catalogPricing, hardwarePricePaise, withCostAndProfit } from '@/lib/pricing/calculator';
 
 /** Products saved before price sources existed are treated as estimates. */
 function priceConfidence(product: Partial<Product>): PriceConfidence {
@@ -106,11 +109,14 @@ export async function GET(request: NextRequest) {
     if (params.get('format') === 'csv') {
       const csvEscape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
       const csv = [
-        'id,sku,name,categoryId,brandId,priceRupees,gstRate,hsnCode,condition,warranty,status',
-        ...filtered.map((p) => [
-          p.id, p.sku, p.name, p.categoryId, p.brandId, (p.pricing.pricePaise / 100).toFixed(2),
-          `${p.pricing.gstRateBps / 100}%`, p.pricing.hsnCode, p.condition, p.warrantyMonths, p.stock.status,
-        ].map(csvEscape).join(',')),
+        'id,sku,name,categoryId,brandId,costPrice,profitPercent,gstRate,hsnCode,condition,warranty,status',
+        ...filtered.map((p) => {
+          const pricing = catalogPricing(p.pricing);
+          return [
+            p.id, p.sku, p.name, p.categoryId, p.brandId, (pricing.costPaise / 100).toFixed(2), pricing.profitBps / 100,
+            `${pricing.gstRateBps / 100}%`, pricing.hsnCode, p.condition, p.warrantyMonths, p.stock.status,
+          ].map(csvEscape).join(',');
+        }),
       ].join('\r\n');
       return new NextResponse(csv, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="konark-products.csv"' } });
     }
@@ -190,28 +196,57 @@ export async function POST(request: NextRequest) {
       const headers = lines[0].split(',').map((header: string) => header.trim());
       const index = (name: string) => headers.indexOf(name);
       if (index('id') < 0 || index('sku') < 0 || index('name') < 0) return NextResponse.json({ error: 'CSV requires id, sku, and name columns' }, { status: 400 });
+      // Older exports hold one price, which may include GST or profit.
+      if (index('priceRupees') >= 0 || index('priceWithoutGst') >= 0) return NextResponse.json({ error: 'This is an old CSV file. Export a new CSV first: it has the cost price (without GST) and the profit % in separate columns.' }, { status: 400 });
       const nowSec = Math.floor(Date.now() / 1000);
       const updates = new Map<string, Record<string, unknown>>();
+      const priceChanges = new Map<string, { costPaise?: number; profitBps?: number }>();
       for (const line of lines.slice(1)) {
-        const values = line.match(/("([^"]|"")*"|[^,]*)/g)?.slice(0, headers.length).map((value: string) => value.replace(/^"|"$/g, '').replace(/""/g, '"')) || [];
+        const values = line.match(/(?:^|,)("([^"]|"")*"|[^,]*)/g)?.slice(0, headers.length).map((value: string) => value.replace(/^,/, '').replace(/^"|"$/g, '').replace(/""/g, '"')) || [];
         const id = values[index('id')];
         if (!id) continue;
-        const update: Record<string, unknown> = { sku: values[index('sku')], name: values[index('name')] };
-        if (index('priceRupees') >= 0 && values[index('priceRupees')]) update['pricing'] = { pricePaise: Math.round(Number(values[index('priceRupees')]) * 100) };
+        const [sku, name] = [values[index('sku')]?.trim(), values[index('name')]?.trim()];
+        if (!sku || !name) return NextResponse.json({ error: `The SKU or name of ${id} is empty. Nothing was imported.` }, { status: 400 });
+        const update: Record<string, unknown> = { sku, name };
+        const change: { costPaise?: number; profitBps?: number } = {};
+        const cost = index('costPrice') >= 0 ? values[index('costPrice')] : '';
+        if (cost) {
+          change.costPaise = Math.round(Number(cost) * 100);
+          if (!(change.costPaise > 0)) return NextResponse.json({ error: `The cost price "${cost}" of ${id} is not a valid amount. Nothing was imported.` }, { status: 400 });
+        }
+        const profit = index('profitPercent') >= 0 ? values[index('profitPercent')]?.replace('%', '') : '';
+        if (profit) {
+          change.profitBps = Math.round(Number(profit) * 100);
+          if (!(change.profitBps >= 0 && change.profitBps <= 100000)) return NextResponse.json({ error: `The profit "${profit}" of ${id} must be a percentage from 0 to 1000. Nothing was imported.` }, { status: 400 });
+        }
+        if (cost || profit) priceChanges.set(id, change);
         updates.set(id, { ...update, updatedAt: { seconds: nowSec, nanoseconds: 0 } });
       }
       const importedIds = [...updates.keys()];
       const imported = importedIds.length;
       try {
         const existing = new Map((await getDocs<Product>('products', importedIds)).map((product) => [product.id, product]));
-        await putDocs('products', importedIds.map((id) => ({
-          ...deepMerge((existing.get(id) ?? {}) as never, updates.get(id)!),
-          id,
-        })));
+        // A row for an unknown product would be saved without a category, stock or GST rate.
+        const unknown = importedIds.filter((id) => !existing.has(id));
+        if (unknown.length) {
+          return NextResponse.json({
+            error: `The file has ${unknown.length} product id${unknown.length === 1 ? '' : 's'} not in the catalogue (${unknown.slice(0, 3).join(', ')}). Import only changes existing products; add new ones with "New Product". Nothing was imported.`,
+          }, { status: 400 });
+        }
+        await putDocs('products', importedIds.map((id) => {
+          const change = priceChanges.get(id);
+          const current = existing.get(id)?.pricing ?? { pricePaise: 0, priceIncludesGst: false, gstRateBps: 1800 };
+          return {
+            ...deepMerge((existing.get(id) ?? {}) as never, {
+              ...updates.get(id)!,
+              ...(change ? { pricing: withCostAndProfit(current, change) } : {}),
+            }),
+            id,
+          };
+        }));
       } catch (error) {
         return writeFailureResponse('the imported products', error);
       }
-      // Unknown ids create new products, so categoriesForIds() falls back to a full invalidation.
       const affected = await categoriesForIds(importedIds);
       invalidateProductCaches(affected, { membershipChanged: affected === null });
       return NextResponse.json({ success: true, imported });
@@ -222,7 +257,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
     }
 
-    const data = parsed.data;
+    // Prices are always kept before GST, whatever the sender used.
+    const data = { ...parsed.data, pricing: catalogPricing(parsed.data.pricing) };
+    const conflict = platformConflict(data);
+    if (conflict) return NextResponse.json({ error: conflict }, { status: 400 });
     const nowSec = Math.floor(Date.now() / 1000);
     const newId = body.id || `prod-${Date.now()}`;
     if (data.isPublished) {
@@ -258,6 +296,7 @@ export async function POST(request: NextRequest) {
     });
 
     invalidateProductCaches([newProduct.categoryId], { membershipChanged: true });
+    refreshBudgetRangesForNewProduct(newProduct);
 
     return NextResponse.json({ success: true, product: newProduct });
   } catch (error: any) {
@@ -272,6 +311,12 @@ export async function PUT(request: NextRequest) {
 
     const body = await request.json();
     const { id, ...rest } = body;
+    // Prices are always kept before GST, whatever the sender used.
+    if (rest.pricing?.pricePaise !== undefined) {
+      const pricing = productPricingSchema.partial({ hsnCode: true }).safeParse(rest.pricing);
+      if (!pricing.success) return NextResponse.json({ error: 'Check the cost price, profit % (0 to 1000) and GST rate.' }, { status: 400 });
+      rest.pricing = catalogPricing(pricing.data);
+    }
 
     if (!id) {
       return NextResponse.json({ error: 'Product ID required' }, { status: 400 });
@@ -295,12 +340,21 @@ export async function PUT(request: NextRequest) {
     ];
     // A price typed in by the shop is the shop's own (verified) price.
     const priceChanged = rest.pricing?.pricePaise !== undefined &&
-      rest.pricing.pricePaise !== beforeData?.pricing?.pricePaise;
+      (!beforeData?.pricing || rest.pricing.pricePaise !== hardwarePricePaise(beforeData.pricing));
     const priceSourceUpdate = priceChanged && !rest.priceSource
       ? { priceSource: { confidence: 'verified', checkedAt: { seconds: nowSec, nanoseconds: 0 }, note: `Price set in admin by ${user.email || 'admin'}` } }
       : {};
     const patch = { ...rest, ...priceSourceUpdate, updatedAt: { seconds: nowSec, nanoseconds: 0 } };
-    const nextData = withBuildFields(deepMerge((beforeData ?? {}) as never, patch) as unknown as Product);
+    const merged = deepMerge((beforeData ?? {}) as never, patch);
+    // The form sends all specs at once, so one it leaves out was cleared.
+    // Merging alone would bring the old value back.
+    if (rest.specs) merged.specs = rest.specs;
+    if (rest.compat) merged.compat = rest.compat;
+    const nextData = withBuildFields(merged as unknown as Product);
+    if (['specs', 'categoryId', 'brandId'].some((key) => key in rest)) {
+      const conflict = platformConflict(nextData);
+      if (conflict) return NextResponse.json({ error: conflict }, { status: 400 });
+    }
     const touchesPublishedData = beforeData?.isPublished === true && rest.isPublished !== false &&
       ['specs', 'pricing', 'stock', 'categoryId', 'priceSource'].some((key) => key in rest);
     if (rest.isPublished === true || touchesPublishedData) {
@@ -333,6 +387,7 @@ export async function PUT(request: NextRequest) {
     });
 
     invalidateProductCaches(affectedCategories, { membershipChanged: createdByUpdate });
+    if (createdByUpdate) refreshBudgetRangesForNewProduct(nextData);
 
     return NextResponse.json({ success: true });
   } catch (error: any) {

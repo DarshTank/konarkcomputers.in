@@ -1,3 +1,4 @@
+import { hardwarePricePaise } from '../pricing/calculator';
 import type { Product } from './types';
 
 /** Small stable string hash, used to scatter products within a category. */
@@ -94,9 +95,9 @@ export function orderQuoteProducts(
   const byName = (a: Product, b: Product) => (a.name ?? '').localeCompare(b.name ?? '') || a.id.localeCompare(b.id);
   switch (sort) {
     case 'price_asc':
-      return [...products].sort((a, b) => a.pricing.pricePaise - b.pricing.pricePaise || byName(a, b));
+      return [...products].sort((a, b) => hardwarePricePaise(a.pricing) - hardwarePricePaise(b.pricing) || byName(a, b));
     case 'price_desc':
-      return [...products].sort((a, b) => b.pricing.pricePaise - a.pricing.pricePaise || byName(a, b));
+      return [...products].sort((a, b) => hardwarePricePaise(b.pricing) - hardwarePricePaise(a.pricing) || byName(a, b));
     case 'name':
       return [...products].sort(byName);
     default: {

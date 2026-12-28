@@ -211,20 +211,20 @@ export default function AdminCompatibilityPage() {
                 ) : (
                   paginatedRules.map((r) => (
                     <tr key={r.id}>
-                      <td>
+                      <td data-cell="title" data-label="Source">
                         <strong>{r.sourceCategoryId}</strong>
                       </td>
-                      <td>
+                      <td data-label="Target">
                         <strong>{r.targetCategoryId}</strong>
                       </td>
-                      <td>
+                      <td data-cell="wide" data-label="Constraint Mapping">
                         {r.constraints.map((c, i) => (
                           <code key={i} style={{ display: 'block', fontSize: '0.7rem' }}>
                             {c.sourceField} {c.operator} {c.targetField}
                           </code>
                         ))}
                       </td>
-                      <td>
+                      <td data-label="Severity">
                         <span
                           className={styles.statusPill}
                           style={{
@@ -235,8 +235,8 @@ export default function AdminCompatibilityPage() {
                           {r.severity}
                         </span>
                       </td>
-                      <td>{r.message}</td>
-                      <td>
+                      <td data-cell="wide" data-label="Message">{r.message}</td>
+                      <td data-cell="actions">
                         <button
                           type="button"
                           onClick={() => openEditRule(r)}

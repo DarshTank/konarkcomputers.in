@@ -39,3 +39,43 @@ export function buildDisplaySpecs(
       value: formatSpecValue(value),
     }));
 }
+
+/** Units written at the end of a spec key: "coreClockMhz" is a number of MHz. */
+const KEY_UNITS: Record<string, string> = {
+  Ghz: 'GHz', Mhz: 'MHz', Hz: 'Hz', Gb: 'GB', Mm: 'mm', Ms: 'ms', W: 'W', In: 'in', Dpi: 'DPI',
+};
+const ACRONYMS: Record<string, string> = {
+  cpu: 'CPU', gpu: 'GPU', psu: 'PSU', pwm: 'PWM', rpm: 'RPM', tdp: 'TDP', usb: 'USB', vram: 'VRAM',
+};
+
+/**
+ * Every spec of a product for its details card. Specs the shop has defined come
+ * first, under the shop's own label and unit; the rest are named from their key.
+ */
+export function buildFullSpecs(
+  specs: Record<string, string | number | boolean | string[]>,
+  definitions: { key: string; label: string; unit?: string | null }[]
+) {
+  const rows = buildDisplaySpecs(specs, Infinity).map(({ key, value }) => {
+    const order = definitions.findIndex((definition) => definition.key === key);
+    const definition = definitions[order];
+    const suffix = definition ? undefined : key.match(/[a-z](Ghz|Mhz|Hz|Gb|Mm|Ms|W|In|Dpi)$/)?.[1];
+    const unit = definition ? definition.unit : suffix && KEY_UNITS[suffix];
+    const label = definition
+      ? definition.label
+      : formatSpecLabel(suffix ? key.slice(0, -suffix.length) : key)
+          .split(' ')
+          .map((word, index) => ACRONYMS[word.toLowerCase()] ?? (index ? word.toLowerCase() : word))
+          .join(' ');
+    return {
+      key,
+      label,
+      value: unit && !value.toLowerCase().endsWith(unit.toLowerCase()) ? `${value} ${unit}` : value,
+      order: definition ? order : definitions.length,
+    };
+  });
+  // "cpuGeneration" is the older form of "generation": show it only on its own.
+  return rows
+    .filter((row) => row.key !== 'cpuGeneration' || !rows.some((other) => other.key === 'generation'))
+    .sort((a, b) => a.order - b.order);
+}

@@ -4,11 +4,8 @@ import type {
   Category,
   CompatibilityRule,
   Product,
-  QuoteItemSnapshot,
-  ServiceItem,
 } from '../db/types';
-import { calculateTotals, type CalculatedTotals, type LineItem } from '../pricing/calculator';
-import { resolveAppliedServices } from '../pricing/applied-services';
+import { calculateEstimate, hardwarePricePaise, type EstimateTotals } from '../pricing/calculator';
 import { evaluateProductCompatibility, validateCartConflicts } from '../compat/engine';
 import type { ProductForCompat } from '../compat/types';
 import { buildPlatformOf, isBuildEligible } from './eligibility';
@@ -18,27 +15,21 @@ export interface CatalogSnapshot {
   categories: Category[];
   attributes: { key: string; categoryId: string; compatKey: boolean; label: string; type: string }[];
   rules: CompatibilityRule[];
-  services: ServiceItem[];
   profiles: BuildProfile[];
-  taxSettings: { shopStateCode: number; roundOff: boolean };
+  taxSettings: { roundOff: boolean };
 }
 
 export interface BuildRequest {
   platform: 'intel' | 'ryzen';
   budgetPaise: number;
-  customerStateCode?: number;
 }
 
 export interface GeneratedBuild {
   id: string;
   profileId: string;
   items: { productId: string; categoryId: string; qty: number }[];
-  /** Parts only, the figure the quote cart shows once this build is picked. */
-  totals: CalculatedTotals;
-  /** Parts + service charges: the grand total the quotation will show. */
-  totalsWithServices: CalculatedTotals;
-  /** Service charges the quotation will add on top of `totals`. */
-  serviceLines: QuoteItemSnapshot[];
+  /** Hardware before GST: the figure the cart and the quotation will show. */
+  totals: EstimateTotals;
   budgetUsePct: number;
   isStretch: boolean;
   warnings: string[];
@@ -83,35 +74,20 @@ function asCompat(product: Product): ProductForCompat {
   };
 }
 
-function snapshotService(service: ServiceItem): QuoteItemSnapshot {
-  return {
-    productId: `service:${service.id}`,
-    sku: service.id,
-    name: service.name,
-    categoryName: 'Service',
-    brandName: '',
-    specsSummary: '',
-    condition: 'new',
-    warrantyMonths: 0,
-    qty: 1,
-    unitPricePaise: service.pricePaise,
-    priceIncludesGst: service.priceIncludesGst,
-    gstRateBps: service.gstRateBps,
-    hsnCode: service.sacCode,
-    taxablePaise: 0,
-    cgstPaise: 0,
-    sgstPaise: 0,
-    igstPaise: 0,
-    lineTotalPaise: 0,
-  };
-}
-
 function chooseProfile(request: BuildRequest, profiles: BuildProfile[]): BuildProfile | undefined {
   return profiles
     .filter((profile) => profile.isActive &&
       request.budgetPaise >= profile.minBudgetPaise &&
       request.budgetPaise <= profile.maxBudgetPaise)
-    .sort((a, b) => a.tier - b.tier || a.id.localeCompare(b.id))[0];
+    .sort((a, b) => a.tier - b.tier || a.id.localeCompare(b.id))[0] ?? cheapestProfileAbove(request, profiles);
+}
+
+/** A budget below every profile uses the cheapest one; its minimum specs still apply. */
+function cheapestProfileAbove(request: BuildRequest, profiles: BuildProfile[]): BuildProfile | undefined {
+  const cheapest = profiles
+    .filter((profile) => profile.isActive)
+    .sort((a, b) => a.minBudgetPaise - b.minBudgetPaise || a.id.localeCompare(b.id))[0];
+  return cheapest && request.budgetPaise < cheapest.minBudgetPaise ? cheapest : undefined;
 }
 
 function specNumber(product: Product, key: string): number | undefined {
@@ -145,7 +121,9 @@ interface Slot {
 export function generateBuilds(
   request: BuildRequest,
   catalog: CatalogSnapshot,
-  config: BuildConfig
+  config: BuildConfig,
+  /** `firstOnly` stops at the first complete PC: enough to know that one exists. */
+  { firstOnly = false }: { firstOnly?: boolean } = {}
 ): GenerateBuildsResult {
   if (!Number.isSafeInteger(request.budgetPaise) || request.budgetPaise <= 0) {
     return { builds: [], reason: 'BUDGET_TOO_LOW' };
@@ -161,26 +139,18 @@ export function generateBuilds(
     .filter((product) => {
       const platform = buildPlatformOf(product);
       return !platform || platform === request.platform;
-    });
+    })
+    // Work in the before-GST prices the customer sees, so the budget, the shares
+    // and the totals below all compare like with like.
+    .map((product) => ({
+      ...product,
+      pricing: {
+        ...product.pricing,
+        pricePaise: hardwarePricePaise(product.pricing),
+        priceIncludesGst: false,
+      },
+    }));
   if (products.length === 0) return { builds: [], reason: 'NO_PARTS' };
-
-  const shopStateCode = catalog.taxSettings.shopStateCode;
-  const customerStateCode = request.customerStateCode ?? shopStateCode;
-  // The services the quotation will bill, from the same rule the quote API uses.
-  // They are reported alongside each build but kept out of its price: the budget,
-  // the card price, the quote sidebar and the server's budget verdict are all
-  // parts-only, so a suggested PC must show the same figure the cart will show.
-  // (Pricing it with only some services made the card disagree with both the
-  // cart and the final quotation.)
-  const serviceItems = resolveAppliedServices(catalog.services);
-  const serviceLineItems = serviceItems.map((service): LineItem => ({
-    productId: service.id,
-    qty: 1,
-    unitPricePaise: service.pricePaise,
-    priceIncludesGst: service.priceIncludesGst,
-    gstRateBps: service.gstRateBps,
-    hsnCode: service.sacCode,
-  }));
 
   const byCategory = new Map<string, Product[]>();
   for (const product of products) {
@@ -204,20 +174,9 @@ export function generateBuilds(
       strict: true,
     }).status !== 'incompatible';
 
-  /** Parts only, or parts + services in one pass (as the quote API costs a quotation). */
-  const totalsFor = (parts: Product[], withServices = false) => calculateTotals(
-    [
-      ...parts.map((product): LineItem => ({
-        productId: product.id,
-        qty: 1,
-        unitPricePaise: product.pricing.pricePaise,
-        priceIncludesGst: product.pricing.priceIncludesGst,
-        gstRateBps: product.pricing.gstRateBps,
-        hsnCode: product.pricing.hsnCode,
-      })),
-      ...(withServices ? serviceLineItems : []),
-    ],
-    { shopStateCode, customerStateCode, roundOff: catalog.taxSettings.roundOff }
+  const totalsFor = (parts: Product[]) => calculateEstimate(
+    parts.map((product) => ({ qty: 1, pricing: product.pricing })),
+    catalog.taxSettings.roundOff
   );
 
   const upper = Math.round(request.budgetPaise * (1 + config.stretchPct / 100));
@@ -362,14 +321,13 @@ export function generateBuilds(
       profileId: profile.id,
       items: selected.map((product) => ({ productId: product.id, categoryId: product.categoryId, qty: 1 })),
       totals,
-      totalsWithServices: totalsFor(selected, true),
-      serviceLines: serviceItems.map(snapshotService),
       budgetUsePct: (totals.grandTotalPaise / request.budgetPaise) * 100,
       isStretch,
-      warnings: serviceItems.length > 0 ? [] : ['No assembly or service charge is configured.'],
+      warnings: [],
       // Every build here is already inside the budget window, so balance counts most.
       score: Math.round(Math.min(budgetUse, 1) * 3000 + Math.max(0, 1 - imbalance) * 7000),
     });
+    if (firstOnly) break;
   }
 
   // Within-budget builds first, then the ones that use the budget best.

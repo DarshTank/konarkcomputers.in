@@ -113,7 +113,14 @@ export type ProductCondition = 'original' | 'compatible' | 'new' | 'refurbished'
 export type StockStatus = 'in_stock' | 'low' | 'out_of_stock' | 'on_order';
 
 export interface ProductPricing {
-  pricePaise: number; // integer paise
+  /** Selling price before GST, in integer paise: cost price + profit. */
+  pricePaise: number;
+  /** What the shop pays, before GST. Admin only: see customerProduct(). */
+  costPaise?: number;
+  /** Profit added to the cost price, e.g. 1000 = 10%. Admin only. */
+  profitBps?: number;
+  /** Price rounded up to a full rupee. Admin only. */
+  roundUp?: boolean;
   priceIncludesGst: boolean;
   gstRateBps: number; // basis points, e.g. 1800 = 18%
   hsnCode: string;
@@ -245,7 +252,6 @@ export interface TaxSettings {
 
 export interface CompanySettings {
   legalName: string;
-  gstin: string;
   address: string;
   phone: string;
   email: string;
@@ -315,6 +321,18 @@ export interface QuoteTotals {
   grandTotalPaise: number;
 }
 
+/** What the shop would bill, for the admin panel only. Never sent to customers. */
+export interface QuoteAdminPricing {
+  /** Hardware before GST: the customer's estimate, before its round-off. */
+  hardwarePaise: number;
+  /** Services that apply to this quote, before GST. Empty when none do. */
+  services: { name: string; amountPaise: number }[];
+  gstPaise: number;
+  gstType: 'CGST + SGST' | 'IGST';
+  roundOffPaise: number;
+  finalTotalPaise: number;
+}
+
 export interface QuoteDeviceContext {
   deviceType?: 'desktop' | 'laptop';
   brand?: string;
@@ -342,6 +360,15 @@ export interface Quote {
   status: QuoteStatus;
   customer: QuoteCustomer;
   items: QuoteItemSnapshot[];
+  /**
+   * 'hardware-only': items and totals are before GST and without services.
+   * Absent on quotes issued before that change: their stored totals include
+   * both, and toCustomerQuote() takes them out before a customer sees them.
+   */
+  pricingBasis?: 'hardware-only';
+  /** Set on hardware-only quotes. Strip before returning a quote publicly. */
+  adminPricing?: QuoteAdminPricing;
+  /** Service lines billed on older quotes only. */
   serviceItems?: QuoteItemSnapshot[];
   taxSnapshot: TaxSettings;
   companySnapshot: CompanySettings;

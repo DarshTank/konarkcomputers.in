@@ -111,6 +111,7 @@ export default function AdminServicesPage() {
           <h1 className={styles.pageTitle}>Services &amp; Labour Charges</h1>
           <p className={styles.pageSubtitle}>
             Installation, diagnostic visit, and maintenance services with editable SAC codes and GST rates.
+            Customers do not see these charges; they count towards the final price shown to you in Quotes.
           </p>
         </div>
         <button
@@ -176,25 +177,25 @@ export default function AdminServicesPage() {
                 ) : (
                   paginatedServices.map((s) => (
                     <tr key={s.id}>
-                      <td>
+                      <td data-cell="title">
                         <strong>{s.name}</strong>
                       </td>
-                      <td>
+                      <td data-label="SAC Code">
                         <code>{s.sacCode}</code>
                       </td>
-                      <td>
+                      <td data-label="Rate (₹)">
                         <strong>{formatPaise(s.pricePaise)}</strong>
                         <span style={{ fontSize: '0.65rem', color: '#64748b', display: 'block' }}>
                           {s.priceIncludesGst ? 'incl. GST' : '+GST'}
                         </span>
                       </td>
-                      <td>{s.gstRateBps / 100}%</td>
-                      <td>
+                      <td data-label="GST Rate">{s.gstRateBps / 100}%</td>
+                      <td data-label="Status">
                         <span className={`${styles.statusPill} ${s.isActive ? styles.statusActive : styles.statusInactive}`}>
                           {s.isActive ? 'Active' : 'Inactive'}
                         </span>
                       </td>
-                      <td>
+                      <td data-cell="actions">
                         <div style={{ display: 'flex', gap: '4px' }}>
                           <button
                             type="button"
@@ -307,7 +308,7 @@ export default function AdminServicesPage() {
                     checked={editingSrv.isActive ?? true}
                     onChange={(e) => setEditingSrv({ ...editingSrv, isActive: e.target.checked })}
                   />
-                  <span>Active (added to quotations)</span>
+                  <span>Active</span>
                 </label>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '20px' }}>

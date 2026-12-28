@@ -290,25 +290,25 @@ export default function AdminAttributesPage() {
                 ) : (
                   paginatedAttrs.map((a) => (
                     <tr key={a.id}>
-                      <td>
+                      <td data-label="Category">
                         <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#0f766e', textTransform: 'capitalize' }}>
                           {categories.find((c) => c.id === a.categoryId)?.name || a.categoryId}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Attribute Key">
                         <code>{a.key}</code>
                       </td>
-                      <td>
+                      <td data-cell="title">
                         <strong>{a.label}</strong>
                         {a.unit && <span style={{ color: '#64748b', fontSize: '0.7rem' }}> ({a.unit})</span>}
                       </td>
-                      <td>{a.type}</td>
-                      <td>
+                      <td data-label="Type">{a.type}</td>
+                      <td data-cell="wide" data-label="Options">
                         <span style={{ fontSize: '0.7rem', color: '#64748b' }}>
                           {a.options.join(', ') || '-'}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Filterable">
                         <button
                           type="button"
                           onClick={() => handleToggle(a, 'filterable')}
@@ -318,7 +318,7 @@ export default function AdminAttributesPage() {
                           {a.filterable ? 'Yes' : 'No'}
                         </button>
                       </td>
-                      <td>
+                      <td data-label="Compat Engine Key">
                         <button
                           type="button"
                           onClick={() => handleToggle(a, 'compatKey')}
@@ -333,7 +333,7 @@ export default function AdminAttributesPage() {
                           {a.compatKey ? 'Active Compat Key' : 'Standard Spec'}
                         </button>
                       </td>
-                      <td>
+                      <td data-label="Required">
                         <button
                           type="button"
                           onClick={() => handleToggle(a, 'required')}
@@ -343,7 +343,7 @@ export default function AdminAttributesPage() {
                           {a.required ? 'Yes' : 'No'}
                         </button>
                       </td>
-                      <td>
+                      <td data-cell="actions">
                         <div style={{ display: 'flex', gap: '4px' }}>
                           <button type="button" onClick={() => openEdit(a)} className={styles.actionBtn} title="Edit">
                             <Edit2 size={14} />
@@ -433,7 +433,7 @@ export default function AdminAttributesPage() {
                     className={styles.formInput}
                   />
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: '12px' }}>
                   <div>
                     <label className={styles.formLabel}>Type</label>
                     <select

@@ -2,9 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { revalidateTag } from 'next/cache';
 import { verifyAdminRequest, unauthorizedResponse } from '@/lib/auth/admin';
 import {
-  getCompanySettings,
   setCompanySettings,
-  getTaxSettings,
+  getEditableSettings,
   setTaxSettings,
 } from '@/lib/db/settings';
 
@@ -12,12 +11,7 @@ export async function GET(request: NextRequest) {
   const user = await verifyAdminRequest(request);
   if (!user) return unauthorizedResponse();
   try {
-    const [tax, company] = await Promise.all([
-      getTaxSettings(),
-      getCompanySettings(),
-    ]);
-
-    return NextResponse.json({ tax, company });
+    return NextResponse.json(await getEditableSettings());
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
