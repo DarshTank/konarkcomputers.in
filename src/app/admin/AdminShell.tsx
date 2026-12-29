@@ -13,6 +13,7 @@ import {
   Wrench,
   Settings,
   FileSpreadsheet,
+  MessageSquareText,
   History,
   LogOut,
   Menu,
@@ -23,6 +24,7 @@ import { DialogProvider } from '@/components/Dialog/DialogProvider';
 
 const navItems = [
   { href: '/admin', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/admin/quote-message', label: 'Find Products', icon: MessageSquareText },
   { href: '/admin/products', label: 'Products', icon: Package },
   { href: '/admin/categories', label: 'Categories', icon: Layers },
   { href: '/admin/brands', label: 'Brands', icon: Tag },
@@ -124,7 +126,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
         <nav className={styles.navSection}>
           <span className={styles.navLabel}>Store Operations</span>
-          {navItems.slice(0, 8).map((item) => {
+          {navItems.slice(0, 9).map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
             return (
@@ -143,7 +145,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           <span className={styles.navLabel} style={{ marginTop: '16px' }}>
             System &amp; Audit
           </span>
-          {navItems.slice(8).map((item) => {
+          {navItems.slice(9).map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
             return (

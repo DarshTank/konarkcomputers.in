@@ -19,7 +19,7 @@
  * 24 h revalidation window expires, or immediately via POST /api/admin/cache.
  */
 import { unstable_cache, revalidateTag } from 'next/cache';
-import { countDocs, listDocs } from './store';
+import { countDocs, listDocs, listSavedTimes } from './store';
 import type { Product } from './types';
 
 /** Shards are invalidated explicitly on writes; this is only a safety net. */
@@ -136,6 +136,22 @@ export async function getCachedProducts(categoryId?: string): Promise<Product[]>
     products = products.concat(await getOrphanShard(categoryIds));
   }
   return products.sort(compareIds);
+}
+
+/**
+ * All products as they are in the database now. The cache of this server does
+ * not hear about edits made elsewhere (the live site while working on a
+ * computer, a script), so it is compared with the saved times first and read
+ * again only when something differs. For route handlers, not for rendering.
+ */
+export async function getCurrentProducts(): Promise<Product[]> {
+  const [cached, saved] = await Promise.all([getCachedProducts(), listSavedTimes('products')]);
+  const current = cached.length === saved.size &&
+    cached.every((product) => saved.get(product.id) === ((product.updatedAt as { seconds?: number } | undefined)?.seconds ?? null));
+  if (current) return cached;
+  const products = (await listDocs<Product>('products')).sort(compareIds);
+  invalidateProductCaches(null, { membershipChanged: true });
+  return products;
 }
 
 /** Lookup of product id -> categoryId from the cache (no database reads when warm). */

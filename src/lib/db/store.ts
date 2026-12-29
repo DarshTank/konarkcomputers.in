@@ -124,6 +124,22 @@ export async function listDocs<T>(table: TableName, options: ListOptions = {}): 
   return out;
 }
 
+/** When each row was last saved (doc.updatedAt, in seconds), by id. Far smaller than the rows themselves. */
+export async function listSavedTimes(table: TableName): Promise<Map<string, number | null>> {
+  const out = new Map<string, number | null>();
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await db()
+      .from(table)
+      .select('id, seconds:doc->updatedAt->seconds')
+      .order('id', { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) fail(`Listing ${table}`, error);
+    const rows = (data ?? []) as unknown as { id: string; seconds: number | null }[];
+    for (const row of rows) out.set(row.id, row.seconds);
+    if (rows.length < PAGE_SIZE) return out;
+  }
+}
+
 export async function countDocs(table: TableName, eq: Record<string, Primitive> = {}): Promise<number> {
   let query = db().from(table).select('id', { count: 'exact', head: true });
   for (const [column, value] of Object.entries(eq)) query = query.eq(column, value);

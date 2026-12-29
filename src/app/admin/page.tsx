@@ -10,6 +10,7 @@ import type { Quote } from '@/lib/db/types';
 import { formatPaise } from '@/lib/pricing/calculator';
 import {
   FileSpreadsheet,
+  MessageSquareText,
   AlertTriangle,
   Package,
   Clock,
@@ -55,13 +56,19 @@ export default async function AdminDashboardPage() {
             Live summary of quotations, stock alerts, and catalog status.
           </p>
         </div>
-        <Link
-          href="/admin/products"
-          className="btn btn--primary"
-          style={{ minHeight: '38px', padding: '6px 14px', fontSize: 'var(--text-xs)' }}
-        >
-          Add New Product
-        </Link>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <Link href="/admin/quote-message" className={styles.btnSecondary}>
+            <MessageSquareText size={16} aria-hidden="true" />
+            Find Products
+          </Link>
+          <Link
+            href="/admin/products"
+            className="btn btn--primary"
+            style={{ minHeight: '38px', padding: '6px 14px', fontSize: 'var(--text-xs)' }}
+          >
+            Add New Product
+          </Link>
+        </div>
       </div>
 
       <div className={styles.adminContent}>

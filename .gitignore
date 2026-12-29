@@ -17,6 +17,9 @@
 # production
 /build
 
+# picture reader files, copied from node_modules by scripts/ocr-assets.mjs
+/public/ocr/
+
 # misc
 .DS_Store
 *.pem
